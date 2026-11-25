@@ -18,6 +18,7 @@ const LOCALIZABLE_FIELDS = [
 const BUILTIN_EN_FIELDS = [
   "shortDescriptionEn",
   "categoryEn",
+  "excerptEn",
 ] as const;
 
 type LocalizableField = (typeof LOCALIZABLE_FIELDS)[number];
@@ -49,6 +50,9 @@ export function useLocalizedProject(project: Project): Project {
     if (language === "en") {
       if (!overrides.has(`${project.routeSlug}.shortDescription`) && (project as any).shortDescriptionEn) {
         localized.shortDescription = (project as any).shortDescriptionEn;
+      }
+      if (!overrides.has(`${project.routeSlug}.excerpt`) && (project as any).excerptEn) {
+        localized.excerpt = (project as any).excerptEn;
       }
       if (!overrides.has(`${project.routeSlug}.category`) && (project as any).categoryEn) {
         localized.category = (project as any).categoryEn;
