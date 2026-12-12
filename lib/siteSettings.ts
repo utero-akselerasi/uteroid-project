@@ -27,13 +27,24 @@ export interface TypographyConfig {
   googleFontFamily?: string;
 }
 
+export interface WhatsAppAdmin {
+  name: string;
+  number: string;
+  href: string;
+}
+
 export interface ContactsConfig {
   phone: string;
   whatsapp: string;
+  whatsappAdmins?: WhatsAppAdmin[];
   email: string;
   secondaryEmail?: string;
   address: string;
+  city?: string;
+  region?: string;
+  country?: string;
   googleMapsUrl?: string;
+  businessHours?: string;
   instagram: string;
   facebook: string;
   youtube: string;
@@ -41,10 +52,174 @@ export interface ContactsConfig {
   behance?: string;
 }
 
+export interface AppearanceConfig {
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  backgroundColor: string;
+  surfaceColor: string;
+  textColor: string;
+  mutedTextColor: string;
+  buttonBgColor: string;
+  buttonTextColor: string;
+  borderColor: string;
+  baseFontSize: "14px" | "16px" | "18px";
+  headingScale: "compact" | "standard" | "editorial";
+  headingWeight: "700" | "800" | "900";
+  bodyLineHeight: "1.5" | "1.65" | "1.8";
+  buttonRadius: "0px" | "4px" | "8px" | "9999px";
+  cardRadius: "0px" | "4px" | "8px" | "16px";
+}
+
+export type LinkLocation = "header" | "footer" | "contact";
+
+export interface SocialLinkItem {
+  id: string;
+  platform: string;
+  label: string;
+  handle?: string;
+  url: string;
+  icon: string;
+  description?: string;
+  enabled: boolean;
+  order: number;
+  locations: LinkLocation[];
+}
+
+export interface ExternalLinkItem {
+  id: string;
+  label: string;
+  description?: string;
+  url: string;
+  enabled: boolean;
+  order: number;
+  openInNewTab: boolean;
+  locations: LinkLocation[];
+}
+
+export interface GeneralInfoConfig {
+  companyName: string;
+  legalName: string;
+  tagline: string;
+  logoUrl: string;
+  altLogoUrl: string;
+  faviconUrl: string;
+  businessHours: string;
+  copyrightText: string;
+  seoDefaultTitle: string;
+  seoDefaultDescription: string;
+}
+
+export type BlockType =
+  | "heading"
+  | "paragraph"
+  | "richText"
+  | "image"
+  | "gallery"
+  | "video"
+  | "button"
+  | "externalLink"
+  | "cardGrid"
+  | "twoColumn"
+  | "threeColumn"
+  | "spacer"
+  | "divider"
+  | "cta"
+  | "socialLinks";
+
+export interface BlockCardItem {
+  title: string;
+  description: string;
+  image?: string;
+  ctaLabel?: string;
+  ctaHref?: string;
+}
+
+export interface PageBlock {
+  id: string;
+  type: BlockType;
+  visible: boolean;
+  order: number;
+  align?: "left" | "center" | "right";
+  width?: "narrow" | "standard" | "wide" | "full";
+  backgroundColor?: string;
+  textColor?: string;
+  heading?: string;
+  headingLevel?: "h1" | "h2" | "h3" | "h4";
+  text?: string;
+  html?: string;
+  imageUrl?: string;
+  imageAlt?: string;
+  caption?: string;
+  images?: { url: string; alt?: string; caption?: string }[];
+  videoUrl?: string;
+  videoPoster?: string;
+  buttonLabel?: string;
+  buttonHref?: string;
+  buttonVariant?: "primary" | "secondary" | "outline";
+  openInNewTab?: boolean;
+  cards?: BlockCardItem[];
+  columns?: { heading?: string; text?: string; imageUrl?: string; ctaLabel?: string; ctaHref?: string }[];
+  spacerHeight?: "sm" | "md" | "lg" | "xl";
+}
+
+export interface HomepageSectionItem {
+  id: string;
+  kind: "builtin" | "custom";
+  builtinKey?: "hero" | "introduction" | "statement" | "services" | "selectedWork" | "manifesto" | "campaign";
+  title: string;
+  visible: boolean;
+  order: number;
+  backgroundColor?: string;
+  textColor?: string;
+  headingOverride?: string;
+  subtitleOverride?: string;
+  descriptionOverride?: string;
+  imageOverride?: string;
+  ctaLabelOverride?: string;
+  ctaHrefOverride?: string;
+  blocks?: PageBlock[];
+}
+
+export interface ServiceItemConfig {
+  slug: string;
+  number: string;
+  category?: string;
+  title: string;
+  titleId?: string;
+  shortDescription: string;
+  shortDescriptionId?: string;
+  description: string;
+  descriptionId?: string;
+  image: string;
+  videoUrl?: string;
+  deliverables?: string[];
+  deliverablesId?: string[];
+  ctaLabel?: string;
+  ctaHref?: string;
+  visible: boolean;
+  order: number;
+}
+
+export interface FooterConfig {
+  studioName?: string;
+  legalName?: string;
+  tagline?: string;
+  description?: string;
+  customLinks?: { label: string; href: string; external?: boolean }[];
+}
+
 export interface StudioMetric {
   num: string;
   label: string;
   sub: string;
+}
+
+export interface StudioMember {
+  name: string;
+  role: string;
+  bio?: string;
+  photo?: string;
 }
 
 export interface StudioConfig {
@@ -58,6 +233,8 @@ export interface StudioConfig {
   workspaceImage1: string;
   workspaceImage2: string;
   metrics: StudioMetric[];
+  sectors?: string[];
+  teamMembers?: StudioMember[];
 }
 
 export interface InsightArticleConfig {
@@ -69,6 +246,14 @@ export interface InsightArticleConfig {
   excerpt: string;
   coverImage: string;
   content: string;
+  contentHtml?: string;
+  status?: "draft" | "published" | "scheduled";
+  publishedAt?: string;
+  featured?: boolean;
+  order?: number;
+  tags?: string[];
+  seoTitle?: string;
+  seoDescription?: string;
 }
 
 export interface InsightsConfig {
@@ -107,19 +292,27 @@ export interface CampaignConfig {
 
 export interface HomepageConfig {
   mode?: "random" | "fixed";
+  sections?: HomepageSectionItem[];
 }
 
 export interface SiteSettings {
   typography: TypographyConfig;
+  appearance?: AppearanceConfig;
+  general?: GeneralInfoConfig;
+  socialLinks?: SocialLinkItem[];
+  externalLinks?: ExternalLinkItem[];
   banners: {
     heroSlides: BannerSlide[];
     statementBanner: StatementBannerConfig;
     pageBanners: PageBannersConfig;
   };
   serviceImages: Record<string, string>;
+  servicesCatalog?: ServiceItemConfig[];
   contacts: ContactsConfig;
   studio: StudioConfig;
   insights: InsightsConfig;
+  footer?: FooterConfig;
+  pageBlocks?: Record<string, PageBlock[]>;
   homepage?: HomepageConfig;
   campaign?: CampaignConfig;
   updatedAt?: string;
@@ -227,11 +420,116 @@ export const AVAILABLE_TYPEFACES: TypefaceOption[] = [
   },
 ];
 
+export const defaultAppearance: AppearanceConfig = {
+  primaryColor: "#e31e24",
+  secondaryColor: "#0a0a0a",
+  accentColor: "#c91a1f",
+  backgroundColor: "#fafafa",
+  surfaceColor: "#ffffff",
+  textColor: "#0a0a0a",
+  mutedTextColor: "#525252",
+  buttonBgColor: "#c91a1f",
+  buttonTextColor: "#ffffff",
+  borderColor: "#e5e5e5",
+  baseFontSize: "16px",
+  headingScale: "standard",
+  headingWeight: "900",
+  bodyLineHeight: "1.65",
+  buttonRadius: "0px",
+  cardRadius: "0px",
+};
+
+export const defaultGeneralInfo: GeneralInfoConfig = {
+  companyName: "UTERO.ID",
+  legalName: "PT Utero Kreatif Indonesia",
+  tagline: "Design As A Solution — Est. 1998",
+  logoUrl: "/img/logo-utero.png",
+  altLogoUrl: "/img/logo-utero.png",
+  faviconUrl: "/favicon.ico",
+  businessHours: "Mon – Fri, 09:00 – 17:00 WIB",
+  copyrightText: "© Utero Creative Indonesia. All rights reserved.",
+  seoDefaultTitle: "Utero Indonesia — Strategic Design & Brand Consultancy",
+  seoDefaultDescription:
+    "Indonesian creative design studio and brand consultancy based in Malang, delivering strategic brand, packaging, spatial, and digital solutions since 1998.",
+};
+
+export const defaultSocialLinks: SocialLinkItem[] = [
+  {
+    id: "instagram",
+    platform: "Instagram",
+    label: "Instagram",
+    handle: "@uteroindonesia",
+    url: "https://www.instagram.com/uteroindonesia/?hl=en",
+    icon: "instagram",
+    enabled: true,
+    order: 1,
+    locations: ["footer", "contact"],
+  },
+  {
+    id: "facebook",
+    platform: "Facebook",
+    label: "Facebook",
+    handle: "Utero Advertising Indonesia",
+    url: "https://www.facebook.com/uteroadvertisingindonesia/",
+    icon: "facebook",
+    enabled: true,
+    order: 2,
+    locations: ["footer", "contact"],
+  },
+  {
+    id: "youtube",
+    platform: "YouTube",
+    label: "YouTube",
+    handle: "@uteroindonesia",
+    url: "https://www.youtube.com/@uteroindonesia",
+    icon: "youtube",
+    enabled: true,
+    order: 3,
+    locations: ["footer", "contact"],
+  },
+  {
+    id: "linkedin",
+    platform: "LinkedIn",
+    label: "LinkedIn",
+    handle: "Utero Indonesia",
+    url: "https://www.linkedin.com/company/utero-indonesia",
+    icon: "linkedin",
+    enabled: true,
+    order: 4,
+    locations: ["footer"],
+  },
+  {
+    id: "behance",
+    platform: "Behance",
+    label: "Behance",
+    handle: "UTEROINDONESIA",
+    url: "https://www.behance.net/UTEROINDONESIA",
+    icon: "behance",
+    enabled: true,
+    order: 5,
+    locations: ["footer"],
+  },
+];
+
+export const defaultHomepageSections: HomepageSectionItem[] = [
+  { id: "hero", kind: "builtin", builtinKey: "hero", title: "Hero Slider", visible: true, order: 1 },
+  { id: "introduction", kind: "builtin", builtinKey: "introduction", title: "Studio Introduction & Metrics", visible: true, order: 2 },
+  { id: "statement", kind: "builtin", builtinKey: "statement", title: "Studio Statement Banner", visible: true, order: 3 },
+  { id: "campaign", kind: "builtin", builtinKey: "campaign", title: "Transition Campaign Spotlight", visible: true, order: 4 },
+  { id: "selectedWork", kind: "builtin", builtinKey: "selectedWork", title: "Selected Work Showcase", visible: true, order: 5 },
+  { id: "manifesto", kind: "builtin", builtinKey: "manifesto", title: "Studio Manifesto", visible: true, order: 6 },
+  { id: "services", kind: "builtin", builtinKey: "services", title: "Services & Disciplines", visible: true, order: 7 },
+];
+
 export const defaultSiteSettings: SiteSettings = {
   typography: {
     typeface: "'Helvetica Neue', Arial, sans-serif",
     customFont: "",
   },
+  appearance: defaultAppearance,
+  general: defaultGeneralInfo,
+  socialLinks: defaultSocialLinks,
+  externalLinks: [],
   banners: {
     heroSlides: [
       {
@@ -282,10 +580,21 @@ export const defaultSiteSettings: SiteSettings = {
   contacts: {
     phone: "+62-819-9990-0900",
     whatsapp: "6281999900900",
+    whatsappAdmins: [
+      { name: "Admin 1", number: "0819 9990 0900", href: "https://wa.me/6281999900900" },
+      { name: "Admin 2", number: "0817 388 616", href: "https://wa.me/62817388616" },
+      { name: "Admin 3", number: "0896 2143 9416", href: "https://wa.me/6289621439416" },
+      { name: "Admin 4", number: "0851 7964 5737", href: "https://wa.me/6285179645737" },
+      { name: "Admin 5", number: "0895 1789 8767", href: "https://wa.me/6289517898767" },
+    ],
     email: "marketingutero@gmail.com",
     secondaryEmail: "uterobranding@gmail.com",
     address: "Jl. Bantaran 1 No.25, Tulusrejo, Kec. Lowokwaru, Kota Malang, Jawa Timur 65141",
+    city: "Malang",
+    region: "East Java",
+    country: "Indonesia",
     googleMapsUrl: "https://maps.google.com/?q=Jl.+Bantaran+1+No.25,+Tulusrejo,+Lowokwaru,+Malang",
+    businessHours: "Mon – Fri, 09:00 – 17:00 WIB",
     instagram: "https://www.instagram.com/uteroindonesia/?hl=en",
     facebook: "https://www.facebook.com/uteroadvertisingindonesia/",
     youtube: "https://www.youtube.com/@uteroindonesia",
@@ -356,4 +665,127 @@ export const defaultSiteSettings: SiteSettings = {
       },
     ],
   },
+  homepage: {
+    mode: "random",
+    sections: defaultHomepageSections,
+  },
+  footer: {
+    studioName: "RUMAH MERAH OXYZ",
+    legalName: "PT UTERO KREATIF INDONESIA",
+    tagline: "Design As A Solution — Est. 1998",
+    description: "",
+    customLinks: [],
+  },
+  pageBlocks: {},
 };
+
+/**
+ * Deep-merge partial site settings over a base SiteSettings object so partial
+ * backend rows never clobber nested defaults.
+ */
+export function mergeSiteSettings(
+  base: SiteSettings,
+  incoming?: Partial<SiteSettings> | Record<string, any> | null,
+): SiteSettings {
+  if (!incoming || typeof incoming !== "object") return base;
+  const inc = incoming as Partial<SiteSettings>;
+  return {
+    ...base,
+    ...inc,
+    typography: {
+      ...base.typography,
+      ...(inc.typography || {}),
+    },
+    appearance: {
+      ...defaultAppearance,
+      ...(base.appearance || {}),
+      ...(inc.appearance || {}),
+    },
+    general: {
+      ...defaultGeneralInfo,
+      ...(base.general || {}),
+      ...(inc.general || {}),
+    },
+    socialLinks: Array.isArray(inc.socialLinks)
+      ? inc.socialLinks
+      : base.socialLinks || defaultSocialLinks,
+    externalLinks: Array.isArray(inc.externalLinks)
+      ? inc.externalLinks
+      : base.externalLinks || [],
+    banners: {
+      ...base.banners,
+      ...(inc.banners || {}),
+      heroSlides: Array.isArray(inc.banners?.heroSlides)
+        ? inc.banners.heroSlides
+        : base.banners.heroSlides,
+      statementBanner: {
+        ...base.banners.statementBanner,
+        ...(inc.banners?.statementBanner || {}),
+      },
+      pageBanners: {
+        ...base.banners.pageBanners,
+        ...(inc.banners?.pageBanners || {}),
+      },
+    },
+    serviceImages: {
+      ...base.serviceImages,
+      ...(inc.serviceImages || {}),
+    },
+    servicesCatalog: Array.isArray(inc.servicesCatalog)
+      ? inc.servicesCatalog
+      : base.servicesCatalog,
+    contacts: {
+      ...base.contacts,
+      ...(inc.contacts || {}),
+      whatsappAdmins: Array.isArray(inc.contacts?.whatsappAdmins)
+        ? inc.contacts.whatsappAdmins
+        : base.contacts.whatsappAdmins,
+    },
+    studio: {
+      ...base.studio,
+      ...(inc.studio || {}),
+      metrics: Array.isArray(inc.studio?.metrics)
+        ? inc.studio.metrics
+        : base.studio.metrics,
+      sectors: Array.isArray(inc.studio?.sectors)
+        ? inc.studio.sectors
+        : base.studio.sectors,
+      teamMembers: Array.isArray(inc.studio?.teamMembers)
+        ? inc.studio.teamMembers
+        : base.studio.teamMembers,
+    },
+    insights: {
+      ...base.insights,
+      ...(inc.insights || {}),
+      articles: Array.isArray(inc.insights?.articles)
+        ? inc.insights.articles
+        : base.insights.articles,
+    },
+    footer: {
+      ...(base.footer || {}),
+      ...(inc.footer || {}),
+      customLinks: Array.isArray(inc.footer?.customLinks)
+        ? inc.footer.customLinks
+        : base.footer?.customLinks,
+    },
+    pageBlocks: {
+      ...(base.pageBlocks || {}),
+      ...(inc.pageBlocks || {}),
+    },
+    homepage: {
+      ...(base.homepage || { mode: "random" }),
+      ...(inc.homepage || {}),
+      sections: Array.isArray(inc.homepage?.sections)
+        ? inc.homepage.sections
+        : base.homepage?.sections || defaultHomepageSections,
+    },
+    campaign: inc.campaign
+      ? {
+          ...(base.campaign || {}),
+          ...inc.campaign,
+          en: { ...(base.campaign?.en || {}), ...(inc.campaign.en || {}) },
+          id: { ...(base.campaign?.id || {}), ...(inc.campaign.id || {}) },
+        }
+      : base.campaign,
+  };
+}

@@ -1,7 +1,14 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { defaultSiteSettings, type SiteSettings, AVAILABLE_TYPEFACES } from "@/lib/siteSettings";
+import {
+  defaultAppearance,
+  defaultSiteSettings,
+  mergeSiteSettings,
+  type AppearanceConfig,
+  type SiteSettings,
+  AVAILABLE_TYPEFACES,
+} from "@/lib/siteSettings";
 
 interface SiteSettingsContextType {
   settings: SiteSettings;
@@ -57,6 +64,27 @@ export function SiteSettingsProvider({
     root.setAttribute("data-font-override", "true");
   };
 
+  const applyAppearance = (appearance?: Partial<AppearanceConfig>) => {
+    if (typeof document === "undefined") return;
+    const app = { ...defaultAppearance, ...(appearance || {}) };
+    const root = document.documentElement;
+    root.style.setProperty("--color-red", app.primaryColor);
+    root.style.setProperty("--color-red-dark", app.accentColor);
+    root.style.setProperty("--color-black", app.secondaryColor);
+    root.style.setProperty("--color-white", app.backgroundColor);
+    root.style.setProperty("--color-white-pure", app.surfaceColor);
+    root.style.setProperty("--cms-text-color", app.textColor);
+    root.style.setProperty("--cms-muted-text-color", app.mutedTextColor);
+    root.style.setProperty("--cms-btn-bg", app.buttonBgColor);
+    root.style.setProperty("--cms-btn-text", app.buttonTextColor);
+    root.style.setProperty("--cms-border-color", app.borderColor);
+    root.style.setProperty("--cms-base-font-size", app.baseFontSize);
+    root.style.setProperty("--cms-heading-weight", app.headingWeight);
+    root.style.setProperty("--cms-body-line-height", app.bodyLineHeight);
+    root.style.setProperty("--cms-btn-radius", app.buttonRadius);
+    root.style.setProperty("--cms-card-radius", app.cardRadius);
+  };
+
   const refreshSettings = async () => {
     try {
       setLoading(true);
@@ -67,6 +95,7 @@ export function SiteSettingsProvider({
         if (data.typography?.typeface) {
           applyTypeface(data.typography.typeface);
         }
+        applyAppearance(data.appearance);
       }
     } catch (err) {
       console.warn("[SiteSettingsProvider] Error fetching settings:", err);
@@ -83,29 +112,11 @@ export function SiteSettingsProvider({
     if (settings.typography?.typeface) {
       applyTypeface(settings.typography.typeface);
     }
-  }, [settings.typography?.typeface]);
+    applyAppearance(settings.appearance);
+  }, [settings.typography?.typeface, settings.appearance]);
 
   const updateLocalSettings = (newSettings: Partial<SiteSettings>) => {
-    setSettings((prev) => ({
-      ...prev,
-      ...newSettings,
-      typography: {
-        ...prev.typography,
-        ...(newSettings.typography || {}),
-      },
-      banners: {
-        ...prev.banners,
-        ...(newSettings.banners || {}),
-      },
-      serviceImages: {
-        ...prev.serviceImages,
-        ...(newSettings.serviceImages || {}),
-      },
-      contacts: {
-        ...prev.contacts,
-        ...(newSettings.contacts || {}),
-      },
-    }));
+    setSettings((prev) => mergeSiteSettings(prev, newSettings));
   };
 
   return (

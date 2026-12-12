@@ -4,10 +4,12 @@ import IntroductionSection from "@/components/IntroductionSection";
 import StatementBanner from "@/components/StatementBanner";
 import TransitionCampaignSpotlight from "@/components/TransitionCampaignSpotlight";
 import SelectedWorkSection from "@/components/SelectedWorkSection";
-import { getPortfolioProjects, getPublicSettingsMap } from "@/lib/portfolioApi";
-import type { CampaignConfig } from "@/lib/siteSettings";
 import ManifestoSection from "@/components/ManifestoSection";
 import ServicesSection from "@/components/ServicesSection";
+import PageBlockRenderer from "@/components/PageBlockRenderer";
+import { getPortfolioProjects } from "@/lib/portfolioApi";
+import { defaultHomepageSections, type HomepageSectionItem } from "@/lib/siteSettings";
+import { getResolvedSiteSettings } from "@/lib/siteSettingsServer";
 
 export const metadata: Metadata = {
   title: {
@@ -45,31 +47,59 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const [portfolioProjects, settingsMap] = await Promise.all([getPortfolioProjects(), getPublicSettingsMap()]);
-  const campaignOverride = settingsMap.campaign as CampaignConfig | undefined;
-  const homepageMode = (settingsMap.homepage as { mode?: string } | undefined)?.mode === "fixed" ? "fixed" : "random";
+  const [portfolioProjects, settings] = await Promise.all([
+    getPortfolioProjects(),
+    getResolvedSiteSettings(),
+  ]);
+
+  const campaignOverride = settings.campaign;
+  const homepageMode = settings.homepage?.mode === "fixed" ? "fixed" : "random";
+  const sections: HomepageSectionItem[] =
+    settings.homepage?.sections?.length
+      ? [...settings.homepage.sections].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      : defaultHomepageSections;
+
   return (
     <>
-      {/* 01 — HERO WITH BACKGROUND SLIDER & INTEGRATED NAV */}
-      <HeroSection />
+      {sections
+        .filter((s) => s.visible !== false)
+        .map((section) => {
+          if (section.kind === "custom") {
+            return (
+              <PageBlockRenderer
+                key={section.id}
+                blocks={section.blocks || []}
+                sectionBg={section.backgroundColor}
+                sectionText={section.textColor}
+              />
+            );
+          }
 
-      {/* 02 — INTRODUCTION / POSITIONING WITH DESAIN.PNG */}
-      <IntroductionSection />
-
-      {/* 02B — STATEMENT BANNER WITH STUDIO STOREFRONT */}
-      <StatementBanner />
-
-      {/* 02 — TRANSITION FEED CAMPAIGN (STUDIO TEASER) */}
-      <TransitionCampaignSpotlight config={campaignOverride} />
-
-      {/* 03 — RECENT WORKS */}
-      <SelectedWorkSection sourceProjects={portfolioProjects} mode={homepageMode} />
-
-      {/* 04 — EXPERIENCE / PHILOSOPHY & REALISASI */}
-      <ManifestoSection />
-
-      {/* 05 — WHAT CAN WE DESIGN FOR YOU */}
-      <ServicesSection />
+          switch (section.builtinKey) {
+            case "hero":
+              return <HeroSection key={section.id} />;
+            case "introduction":
+              return <IntroductionSection key={section.id} />;
+            case "statement":
+              return <StatementBanner key={section.id} />;
+            case "campaign":
+              return <TransitionCampaignSpotlight key={section.id} config={campaignOverride} />;
+            case "selectedWork":
+              return (
+                <SelectedWorkSection
+                  key={section.id}
+                  sourceProjects={portfolioProjects}
+                  mode={homepageMode}
+                />
+              );
+            case "manifesto":
+              return <ManifestoSection key={section.id} />;
+            case "services":
+              return <ServicesSection key={section.id} />;
+            default:
+              return null;
+          }
+        })}
     </>
   );
 }

@@ -45,7 +45,7 @@ export default async function InsightsPage() {
   // CMS is the source of truth; lib/insights.ts is the fallback when the
   // CMS is unreachable or unconfigured. See lib/insights-source.ts.
   const { insights } = await getInsights();
-  const header = getInsightsHeader();
+  const header = await getInsightsHeader();
 
   return <InsightsContent insights={insights} header={header} />;
 }

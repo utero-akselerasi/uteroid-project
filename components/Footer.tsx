@@ -41,13 +41,39 @@ export default function Footer() {
   const { settings } = useSiteSettings();
   const currentYear = new Date().getFullYear();
 
+  const defaultWaAdmins = whatsappAdmins;
+  const activeWaAdmins = settings.contacts?.whatsappAdmins?.length
+    ? settings.contacts.whatsappAdmins
+    : defaultWaAdmins;
+
+  const dynamicSocialLinks = settings.socialLinks?.length
+    ? settings.socialLinks
+        .filter((s) => s.enabled && s.locations.includes("footer"))
+        .sort((a, b) => a.order - b.order)
+        .map((s) => ({ label: s.label || s.platform, href: s.url }))
+    : [
+        { label: "Instagram", href: settings.contacts?.instagram || defaultSocialLinks[0].href },
+        { label: "Facebook", href: settings.contacts?.facebook || defaultSocialLinks[1].href },
+        { label: "YouTube", href: settings.contacts?.youtube || defaultSocialLinks[2].href },
+        { label: "LinkedIn", href: settings.contacts?.linkedin || defaultSocialLinks[3].href },
+        { label: "Behance", href: settings.contacts?.behance || defaultSocialLinks[4].href },
+      ];
+
+  const externalFooterLinks = (settings.externalLinks || [])
+    .filter((l) => l.enabled && l.locations.includes("footer"))
+    .sort((a, b) => a.order - b.order);
+
   const socialLinks = [
-    { label: "Instagram", href: settings.contacts?.instagram || defaultSocialLinks[0].href },
-    { label: "Facebook", href: settings.contacts?.facebook || defaultSocialLinks[1].href },
-    { label: "YouTube", href: settings.contacts?.youtube || defaultSocialLinks[2].href },
-    { label: "LinkedIn", href: settings.contacts?.linkedin || defaultSocialLinks[3].href },
-    { label: "Behance", href: settings.contacts?.behance || defaultSocialLinks[4].href },
+    ...dynamicSocialLinks,
+    ...externalFooterLinks.map((l) => ({ label: l.label, href: l.url })),
   ];
+
+  const footerEmail = settings.contacts?.email || "marketingutero@gmail.com";
+  const footerAddress =
+    settings.contacts?.address ||
+    "Jl. Bantaran 1 No.25, Tulusrejo, Kec. Lowokwaru, Kota Malang, Jawa Timur 65141";
+  const footerStudioName = settings.footer?.studioName || "RUMAH MERAH OXYZ";
+  const footerLegalName = settings.footer?.legalName || settings.general?.legalName || "PT UTERO KREATIF INDONESIA";
 
   const mainNavLinks = mainNavLinksStatic.map((item) => ({
     ...item,
@@ -150,9 +176,9 @@ export default function Footer() {
                   margin: 0,
                 }}
               >
-                RUMAH MERAH OXYZ<br />
-                PT UTERO KREATIF INDONESIA<br />
-                Jl. Bantaran 1 No.25, Tulusrejo, Kec. Lowokwaru, Kota Malang, Jawa Timur 65141
+                {footerStudioName}<br />
+                {footerLegalName}<br />
+                {footerAddress}
               </p>
             </div>
           </div>
@@ -222,7 +248,7 @@ export default function Footer() {
             </span>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-              {whatsappAdmins.map((admin) => (
+              {activeWaAdmins.map((admin) => (
                 <a
                   key={admin.name}
                   href={admin.href}
@@ -276,7 +302,7 @@ export default function Footer() {
             </span>
 
             <a
-              href="mailto:marketingutero@gmail.com"
+              href={`mailto:${footerEmail}`}
               data-cursor="EMAIL"
               style={{
                 fontSize: "0.85rem",
@@ -298,7 +324,7 @@ export default function Footer() {
                 e.currentTarget.style.color = "#ffffff";
               }}
             >
-              marketingutero@gmail.com
+              {footerEmail}
             </a>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>

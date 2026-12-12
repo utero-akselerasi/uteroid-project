@@ -5,11 +5,83 @@ import Link from "next/link";
 import { submitProjectInquiry } from "@/lib/submitProjectInquiry";
 import { useTranslatedInquiryLabels } from "@/lib/useTranslatedServices";
 import { useTranslations } from "@/lib/useTranslations";
-import { contactChannels, studioLocation } from "@/lib/contactData";
+import { contactChannels, studioLocation, type ContactChannel } from "@/lib/contactData";
+import { useSiteSettings } from "@/components/SiteSettingsProvider";
 
 export default function ContactContent() {
   const t = useTranslations();
+  const { settings } = useSiteSettings();
   const serviceOptions = useTranslatedInquiryLabels();
+
+  const activeWaAdmins = settings.contacts?.whatsappAdmins?.length
+    ? settings.contacts.whatsappAdmins
+    : null;
+  const activeEmail = settings.contacts?.email || "marketingutero@gmail.com";
+  const activeAddress = settings.contacts?.address || studioLocation.address;
+  const activeMapsUrl = settings.contacts?.googleMapsUrl || studioLocation.mapsUrl;
+
+  const dynamicChannels: ContactChannel[] = [
+    ...(activeWaAdmins
+      ? activeWaAdmins.map((admin, index) => ({
+          id: `whatsapp-admin-${index + 1}`,
+          label: `WhatsApp — ${admin.name}`,
+          value: admin.number,
+          href: admin.href,
+          type: "whatsapp" as const,
+        }))
+      : contactChannels.filter((c) => c.type === "whatsapp")),
+    {
+      id: "email",
+      label: "Email",
+      value: activeEmail,
+      href: `mailto:${activeEmail}`,
+      type: "email" as const,
+    },
+    ...(settings.socialLinks?.length
+      ? settings.socialLinks
+          .filter((s) => s.enabled && s.locations.includes("contact"))
+          .sort((a, b) => a.order - b.order)
+          .map((s) => ({
+            id: s.id,
+            label: s.label || s.platform,
+            value: s.handle || s.url,
+            href: s.url,
+            type: "social" as const,
+          }))
+      : [
+          {
+            id: "instagram",
+            label: "Instagram",
+            value: "@uteroindonesia",
+            href: settings.contacts?.instagram || "https://www.instagram.com/uteroindonesia/?hl=en",
+            type: "social" as const,
+          },
+          {
+            id: "facebook",
+            label: "Facebook",
+            value: "Utero Advertising Indonesia",
+            href: settings.contacts?.facebook || "https://www.facebook.com/uteroadvertisingindonesia/",
+            type: "social" as const,
+          },
+          {
+            id: "youtube",
+            label: "YouTube",
+            value: "@uteroindonesia",
+            href: settings.contacts?.youtube || "https://www.youtube.com/@uteroindonesia",
+            type: "social" as const,
+          },
+        ]),
+    ...(settings.externalLinks || [])
+      .filter((l) => l.enabled && l.locations.includes("contact"))
+      .sort((a, b) => a.order - b.order)
+      .map((l) => ({
+        id: l.id,
+        label: l.label,
+        value: l.description || l.url,
+        href: l.url,
+        type: "social" as const,
+      })),
+  ];
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -229,7 +301,7 @@ export default function ContactContent() {
               </div>
 
               <div style={{ display: "flex", flexDirection: "column" }}>
-                {contactChannels.map((channel, idx) => (
+                {dynamicChannels.map((channel, idx) => (
                   <Link
                     key={channel.id}
                     href={channel.href}
@@ -340,10 +412,10 @@ export default function ContactContent() {
                     margin: "0 0 0.5rem",
                   }}
                 >
-                  {studioLocation.address}
+                  {activeAddress}
                 </p>
                 <a
-                  href={studioLocation.mapsUrl}
+                  href={activeMapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{

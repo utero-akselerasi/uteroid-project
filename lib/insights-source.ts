@@ -1,6 +1,4 @@
 import "server-only";
-import fs from "fs";
-import path from "path";
 import type { Insight } from "./types";
 import {
   getAllInsightSlugs as getLocalInsightSlugs,
@@ -8,15 +6,28 @@ import {
   insights as localInsights,
 } from "./insights";
 import { CMS_CATEGORY_SLUGS } from "./cms/config";
+import { getResolvedSiteSettings } from "./siteSettingsServer";
+import type { InsightArticleConfig } from "./siteSettings";
 
-function getFallbackInsights(): Insight[] {
+function isArticlePubliclyVisible(article: InsightArticleConfig): boolean {
+  if (article.status === "draft") return false;
+  if (article.status === "scheduled" && article.publishedAt) {
+    const publishTime = Date.parse(article.publishedAt);
+    if (!Number.isNaN(publishTime) && publishTime > Date.now()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function getFallbackInsights(): Promise<Insight[]> {
   try {
-    const file = path.join(process.cwd(), "data", "site-settings.json");
-    if (fs.existsSync(file)) {
-      const data = JSON.parse(fs.readFileSync(file, "utf-8"));
-      if (Array.isArray(data.insights?.articles) && data.insights.articles.length > 0) {
-        return data.insights.articles;
-      }
+    const settings = await getResolvedSiteSettings();
+    const articles = settings.insights?.articles;
+    if (Array.isArray(articles) && articles.length > 0) {
+      return [...articles]
+        .filter(isArticlePubliclyVisible)
+        .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
     }
   } catch {}
   return localInsights;
@@ -75,13 +86,13 @@ export async function getInsights(): Promise<InsightsResult> {
     logCmsFailure("list", error);
   }
 
-  return { insights: getFallbackInsights(), origin: "local" };
+  return { insights: await getFallbackInsights(), origin: "local" };
 }
 
 export interface InsightDetail {
   insight: Insight;
   origin: InsightsOrigin;
-  /** Sanitized HTML, present only for CMS articles. */
+  /** Sanitized HTML, present only for CMS articles or rich-text local articles. */
   contentHtml?: string;
 }
 
@@ -99,9 +110,15 @@ export async function getInsight(slug: string): Promise<InsightDetail | null> {
     logCmsFailure(`detail "${slug}"`, error);
   }
 
-  const fallback = getFallbackInsights();
+  const fallback = await getFallbackInsights();
   const local = fallback.find((i) => i.slug === slug) || getLocalInsightBySlug(slug);
-  return local ? { insight: local, origin: "local" } : null;
+  if (!local) return null;
+  const contentHtml = (local as InsightArticleConfig).contentHtml;
+  return {
+    insight: local,
+    origin: "local",
+    ...(contentHtml ? { contentHtml: sanitizeArticleHtml(contentHtml) } : {}),
+  };
 }
 
 /**
@@ -112,7 +129,7 @@ export async function getInsight(slug: string): Promise<InsightDetail | null> {
  * listed here are still rendered on demand.
  */
 export async function getInsightSlugs(): Promise<string[]> {
-  const fallback = getFallbackInsights();
+  const fallback = await getFallbackInsights();
   const slugs = new Set([...getLocalInsightSlugs(), ...fallback.map((i) => i.slug)]);
 
   try {
@@ -128,20 +145,21 @@ export async function getInsightSlugs(): Promise<string[]> {
   return [...slugs];
 }
 
-export function getInsightsHeader(): { headerTitle: string; headerDescription: string; headerTag: string } {
+export async function getInsightsHeader(): Promise<{
+  headerTitle: string;
+  headerDescription: string;
+  headerTag: string;
+}> {
   try {
-    const file = path.join(process.cwd(), "data", "site-settings.json");
-    if (fs.existsSync(file)) {
-      const data = JSON.parse(fs.readFileSync(file, "utf-8"));
-      if (data.insights) {
-        return {
-          headerTitle: data.insights.headerTitle || "Insights",
-          headerDescription:
-            data.insights.headerDescription ||
-            "Critical perspectives, case reflections, and design philosophies on branding, spatial environments, and physical realization.",
-          headerTag: data.insights.headerTag || "04 / PUBLICATIONS & PERSPECTIVES",
-        };
-      }
+    const settings = await getResolvedSiteSettings();
+    if (settings.insights) {
+      return {
+        headerTitle: settings.insights.headerTitle || "Insights",
+        headerDescription:
+          settings.insights.headerDescription ||
+          "Critical perspectives, case reflections, and design philosophies on branding, spatial environments, and physical realization.",
+        headerTag: settings.insights.headerTag || "04 / PUBLICATIONS & PERSPECTIVES",
+      };
     }
   } catch {}
   return {

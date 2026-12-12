@@ -19,9 +19,9 @@ import SeedSyncPanel from "./SeedSyncPanel";
 import styles from "./AdminDashboard.module.css";
 
 type Status = "draft" | "published" | "archived";
-type AdminProject = Project & { id?: number; status: Status; publishedAt?: string; createdAt?: string; updatedAt?: string };
+export type AdminProject = Project & { id?: number; status: Status; publishedAt?: string; createdAt?: string; updatedAt?: string };
 type SessionResponse = { authenticated: boolean; csrfToken: string };
-type MediaItem = { id: number; mediaType: string; url: string; filename: string; altText?: string; width?: number; height?: number; sortOrder: number };
+export type MediaItem = { id: number; mediaType: string; url: string; filename: string; altText?: string; width?: number; height?: number; sortOrder: number };
 type AdminTab = "projects" | "typography" | "banners" | "media" | "studio" | "insights" | "contacts" | "campaign" | "content" | "security";
 
 const ADMIN_TABS: AdminTab[] = ["projects", "typography", "banners", "media", "studio", "insights", "contacts", "campaign", "content", "security"];
@@ -61,7 +61,7 @@ function slugify(text: string): string {
     .slice(0, 100);
 }
 
-const emptyProject = (): AdminProject => ({
+export const emptyProject = (): AdminProject => ({
   slug: "",
   routeSlug: "",
   title: "",
@@ -2179,7 +2179,7 @@ function MediaAltInput({ item, disabled, onSave }: { item: MediaItem; disabled?:
   );
 }
 
-function ProjectEditor({
+export function ProjectEditor({
   project,
   media,
   busy,

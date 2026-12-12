@@ -83,6 +83,8 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /api/v1/admin/projects/{id}/media/{mediaId}", s.requireSession(http.HandlerFunc(s.deleteMedia), true))
 	s.mux.Handle("PUT /api/v1/admin/projects/{id}/media/order", s.requireSession(http.HandlerFunc(s.orderMedia), true))
 	s.mux.Handle("POST /api/v1/admin/site-media", s.requireSession(http.HandlerFunc(s.uploadSiteMedia), true))
+	s.mux.Handle("GET /api/v1/admin/media", s.requireSession(http.HandlerFunc(s.listAllMedia), false))
+	s.mux.Handle("DELETE /api/v1/admin/media", s.requireSession(http.HandlerFunc(s.deleteGlobalMedia), true))
 	s.mux.HandleFunc("GET /api/v1/settings", s.getPublicSettings)
 	s.mux.Handle("GET /api/v1/admin/settings", s.requireSession(http.HandlerFunc(s.getAdminSettings), false))
 	s.mux.Handle("PUT /api/v1/admin/settings", s.requireSession(http.HandlerFunc(s.updateAdminSettings), true))
@@ -794,7 +796,7 @@ func (s *Server) getMedia(w http.ResponseWriter, r *http.Request) {
 			apiError(w, 404, "media not found")
 			return
 		}
-	} else if parts[0] != "site" && parts[0] != "banners" && parts[0] != "campaign" {
+	} else if parts[0] != "site" && parts[0] != "banners" && parts[0] != "campaign" && parts[0] != "documents" && parts[0] != "videos" {
 		apiError(w, 404, "media not found")
 		return
 	}

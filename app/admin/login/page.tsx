@@ -19,7 +19,11 @@ export default function AdminLoginPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({ username: form.get("username"), password: form.get("password") }),
+        body: JSON.stringify({
+          username: form.get("username"),
+          password: form.get("password"),
+          totpCode: form.get("totpCode") || "",
+        }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -49,6 +53,10 @@ export default function AdminLoginPage() {
             <div className={styles.field}>
               <label>Password</label>
               <input name="password" type="password" autoComplete="current-password" required />
+            </div>
+            <div className={styles.field}>
+              <label>Authenticator Code (Opsional)</label>
+              <input name="totpCode" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit TOTP jika aktif" />
             </div>
             <button className={styles.primary} type="submit" disabled={busy}>
               {busy ? "Memeriksa…" : "Masuk"}

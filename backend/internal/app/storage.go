@@ -6,6 +6,7 @@ import (
 	"io"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -50,6 +51,33 @@ type ObjectInfo struct {
 	Size        int64
 }
 
+// ListedObject describes an object returned by List.
+type ListedObject struct {
+	Key          string    `json:"key"`
+	Size         int64     `json:"size"`
+	ContentType  string    `json:"contentType"`
+	LastModified time.Time `json:"lastModified"`
+}
+
+func (s *ObjectStorage) List(ctx context.Context, prefix string) ([]ListedObject, error) {
+	var out []ListedObject
+	for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+		if obj.Err != nil {
+			return nil, obj.Err
+		}
+		if obj.Key == "" || strings.HasSuffix(obj.Key, "/") {
+			continue
+		}
+		out = append(out, ListedObject{
+			Key:          obj.Key,
+			Size:         obj.Size,
+			ContentType:  obj.ContentType,
+			LastModified: obj.LastModified,
+		})
+	}
+	return out, nil
+}
+
 // GetBytes reads a whole object into memory. Callers must bound the size via
 // readAndValidateImage afterwards; the read itself is capped at 64 MiB.
 func (s *ObjectStorage) GetBytes(ctx context.Context, key string) ([]byte, ObjectInfo, error) {
@@ -76,6 +104,7 @@ type objectStore interface {
 	Get(ctx context.Context, key string) (*minio.Object, error)
 	GetBytes(ctx context.Context, key string) ([]byte, ObjectInfo, error)
 	Delete(ctx context.Context, key string) error
+	List(ctx context.Context, prefix string) ([]ListedObject, error)
 }
 
 func safeObjectKey(key string) (string, error) {

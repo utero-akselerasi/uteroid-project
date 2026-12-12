@@ -6,6 +6,7 @@ import { LanguageProvider } from "@/lib/LanguageContext";
 import { SiteSettingsProvider } from "@/components/SiteSettingsProvider";
 import SiteShell from "@/components/SiteShell";
 import ServerFontLoader from "@/components/ServerFontLoader";
+import { getResolvedSiteSettings } from "@/lib/siteSettingsServer";
 
 const siteStructuredData = {
   "@context": "https://schema.org",
@@ -127,11 +128,12 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const initialSettings = await getResolvedSiteSettings();
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -168,7 +170,7 @@ export default function RootLayout({
           </noscript>
         )}
         <JsonLd data={siteStructuredData} />
-        <SiteSettingsProvider>
+        <SiteSettingsProvider initialSettings={initialSettings}>
           <LanguageProvider>
             <SiteShell>{children}</SiteShell>
           </LanguageProvider>

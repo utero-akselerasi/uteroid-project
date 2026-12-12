@@ -8,6 +8,7 @@ import { getProjectCover } from "@/lib/projectMedia";
 import { useTranslations } from "@/lib/useTranslations";
 import { useTranslatedService } from "@/lib/useTranslatedServices";
 import { useLocalizedProject } from "@/lib/useLocalizedProject";
+import { useSiteSettings } from "@/components/SiteSettingsProvider";
 
 interface ServiceDetailClientProps {
   initialService: ServiceItem;
@@ -57,7 +58,9 @@ export default function ServiceDetailClient({
   relatedProjects,
 }: ServiceDetailClientProps) {
   const t = useTranslations();
+  const { settings } = useSiteSettings();
   const service = useTranslatedService(initialService.slug) || initialService;
+  const effectiveImage = settings.serviceImages?.[initialService.slug] || service.image;
 
   const validProjects = relatedProjects.filter((p): p is Project => Boolean(p));
 
@@ -160,9 +163,9 @@ export default function ServiceDetailClient({
               marginBottom: "clamp(2rem, 3vw, 3rem)",
             }}
           >
-            {service.image && (
+            {effectiveImage && (
               <Image
-                src={service.image}
+                src={effectiveImage}
                 alt={service.imageAlt}
                 fill
                 loading="eager"

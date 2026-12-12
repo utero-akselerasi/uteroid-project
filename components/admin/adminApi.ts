@@ -24,3 +24,16 @@ export async function uploadMediaFile(file: File, folder = "site"): Promise<stri
   if (!data?.url) throw new Error("Gagal mengunggah gambar.");
   return data.url as string;
 }
+
+export async function triggerSiteRevalidate(paths?: string[]): Promise<void> {
+  try {
+    await fetch("/api/revalidate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(paths ? { paths } : {}),
+    });
+  } catch {
+    // Non-fatal
+  }
+}

@@ -4,6 +4,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import Link from "next/link";
 import { useTranslations } from "@/lib/useTranslations";
 import { whatsappAdmins } from "@/lib/contactData";
+import { useSiteSettings } from "@/components/SiteSettingsProvider";
 
 interface ContactLauncherProps {
   isOpen: boolean;
@@ -19,7 +20,15 @@ export default function ContactLauncher({
   isDarkText = false,
 }: ContactLauncherProps) {
   const t = useTranslations();
+  const { settings } = useSiteSettings();
   const launcherRef = useRef<HTMLDivElement>(null);
+
+  const activeWaAdmins = settings.contacts?.whatsappAdmins?.length
+    ? settings.contacts.whatsappAdmins
+    : whatsappAdmins;
+  const igUrl = settings.contacts?.instagram || "https://www.instagram.com/uteroindonesia/?hl=en";
+  const fbUrl = settings.contacts?.facebook || "https://www.facebook.com/uteroadvertisingindonesia/";
+  const ytUrl = settings.contacts?.youtube || "https://www.youtube.com/@uteroindonesia";
 
   // Click outside and Escape key to close
   useEffect(() => {
@@ -184,7 +193,7 @@ export default function ContactLauncher({
                 </div>
               </div>
 
-              {whatsappAdmins.map((admin) => (
+              {activeWaAdmins.map((admin) => (
                 <a
                   key={admin.name}
                   href={admin.href}
@@ -220,7 +229,7 @@ export default function ContactLauncher({
 
             {/* 2. INSTAGRAM */}
             <a
-              href="https://www.instagram.com/utero.design/"
+              href={igUrl}
               target="_blank"
               rel="noopener noreferrer"
               style={{
@@ -263,7 +272,7 @@ export default function ContactLauncher({
                     Instagram
                   </span>
                   <span style={{ fontSize: "10px", color: mutedColor }}>
-                    @utero.design
+                    @uteroindonesia
                   </span>
                 </div>
               </div>
@@ -272,7 +281,7 @@ export default function ContactLauncher({
 
             {/* 3. FACEBOOK */}
             <a
-              href="https://www.facebook.com/uteroadvertisingindonesia/"
+              href={fbUrl}
               target="_blank"
               rel="noopener noreferrer"
               style={{
@@ -318,7 +327,7 @@ export default function ContactLauncher({
 
             {/* 4. YOUTUBE */}
             <a
-              href="https://www.youtube.com/@uteroindonesia"
+              href={ytUrl}
               target="_blank"
               rel="noopener noreferrer"
               style={{

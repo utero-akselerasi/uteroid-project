@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"io"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -60,6 +61,18 @@ func (f *fakeObjectStore) Delete(_ context.Context, key string) error {
 	delete(f.objects, key)
 	delete(f.types, key)
 	return nil
+}
+
+func (f *fakeObjectStore) List(_ context.Context, prefix string) ([]ListedObject, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []ListedObject
+	for k, data := range f.objects {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, ListedObject{Key: k, Size: int64(len(data)), ContentType: f.types[k]})
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeObjectStore) count() int {

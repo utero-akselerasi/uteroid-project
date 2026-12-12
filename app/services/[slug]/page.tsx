@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getServiceBySlug, getAllServiceSlugs } from "@/lib/services";
-import { getProjectBySlug } from "@/lib/projects";
+import { getPortfolioProjects } from "@/lib/portfolioApi";
 import ServiceDetailClient from "@/components/service-detail/ServiceDetailClient";
+
+export const dynamic = "force-dynamic";
 
 export async function generateStaticParams() {
   return getAllServiceSlugs().map((slug) => ({ slug }));
@@ -53,8 +55,9 @@ export default async function ServiceDetailPage({
   const service = getServiceBySlug(slug);
   if (!service) notFound();
 
+  const allProjects = await getPortfolioProjects();
   const relatedProjects = service.relatedProjectSlugs
-    .map((pSlug) => getProjectBySlug(pSlug))
+    .map((pSlug) => allProjects.find((p) => p.routeSlug === pSlug || p.slug === pSlug))
     .filter(Boolean);
 
   return (

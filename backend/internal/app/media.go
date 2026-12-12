@@ -128,13 +128,15 @@ func (s *Server) countDeckMedia(ctx context.Context, projectID int64) int {
 // /portfolio-api/media/...
 func (s *Server) uploadSiteMedia(w http.ResponseWriter, r *http.Request) {
 	folder := r.FormValue("folder")
-	if folder != "banners" && folder != "campaign" {
+	if folder != "banners" && folder != "campaign" && folder != "documents" && folder != "videos" {
 		folder = "site"
 	}
-	// Campaign posts may carry MP4 videos; everything else is image-only.
+	// Campaign/videos may carry MP4 videos (up to 100 MB); documents may carry PDFs (up to 32 MB).
 	limit := int64(maxMediaBytes)
-	if folder == "campaign" {
+	if folder == "campaign" || folder == "videos" {
 		limit = 100 << 20
+	} else if folder == "documents" {
+		limit = 32 << 20
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit+(4<<20))
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
@@ -155,8 +157,14 @@ func (s *Server) uploadSiteMedia(w http.ResponseWriter, r *http.Request) {
 	contentType := http.DetectContentType(data)
 	var width, height int
 	ext := ""
-	if contentType == "video/mp4" && folder == "campaign" {
+	if contentType == "video/mp4" && (folder == "campaign" || folder == "videos") {
 		ext = ".mp4"
+	} else if contentType == "application/pdf" || (strings.HasSuffix(strings.ToLower(header.Filename), ".pdf") && bytes.HasPrefix(data, []byte("%PDF-"))) {
+		contentType = "application/pdf"
+		ext = ".pdf"
+		if folder == "site" {
+			folder = "documents"
+		}
 	} else {
 		media, mediaErr := readAndValidateImage(bytes.NewReader(data), maxMediaBytes)
 		if mediaErr != nil {
@@ -181,11 +189,168 @@ func (s *Server) uploadSiteMedia(w http.ResponseWriter, r *http.Request) {
 	session := currentSession(r)
 	s.store.Audit(r.Context(), session.AdminID, "site-media.upload", "site-media", key, clientIP(r))
 	writeJSON(w, 201, map[string]any{
-		"url":      "/portfolio-api/media/" + key,
-		"filename": filepath.Base(header.Filename),
-		"width":    width,
-		"height":   height,
+		"key":         key,
+		"url":         "/portfolio-api/media/" + key,
+		"filename":    filepath.Base(header.Filename),
+		"contentType": contentType,
+		"size":        len(data),
+		"folder":      folder,
+		"width":       width,
+		"height":      height,
 	})
+}
+
+func (s *Server) findMediaUsages(ctx context.Context, key string) []string {
+	mediaURL := "/portfolio-api/media/" + key
+	var usedIn []string
+	rows, err := s.store.DB.QueryContext(ctx, `
+		SELECT p.title FROM project_media pm
+		JOIN projects p ON p.id = pm.project_id
+		WHERE (pm.storage_key = ? OR pm.source_key = ?) AND p.deleted_at IS NULL
+	`, key, key)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var title string
+			if rows.Scan(&title) == nil && title != "" {
+				usedIn = append(usedIn, "Project: "+title)
+			}
+		}
+	}
+	sRows, err := s.store.DB.QueryContext(ctx, `SELECT key, value_json FROM site_settings`)
+	if err == nil {
+		defer sRows.Close()
+		for sRows.Next() {
+			var sKey, val string
+			if sRows.Scan(&sKey, &val) == nil && (strings.Contains(val, mediaURL) || strings.Contains(val, key)) {
+				usedIn = append(usedIn, "Settings: "+sKey)
+			}
+		}
+	}
+	return usedIn
+}
+
+func (s *Server) listAllMedia(w http.ResponseWriter, r *http.Request) {
+	prefixes := []string{"site/", "banners/", "campaign/", "documents/", "videos/", "projects/"}
+	type mediaItem struct {
+		Key          string   `json:"key"`
+		URL          string   `json:"url"`
+		Folder       string   `json:"folder"`
+		Filename     string   `json:"filename"`
+		ContentType  string   `json:"contentType"`
+		Size         int64    `json:"size"`
+		LastModified string   `json:"lastModified"`
+		UsedIn       []string `json:"usedIn"`
+	}
+
+	// Preload project_media and site_settings once for fast usage lookup
+	projUsage := map[string][]string{}
+	if rows, err := s.store.DB.QueryContext(r.Context(), `
+		SELECT pm.storage_key, p.title FROM project_media pm
+		JOIN projects p ON p.id = pm.project_id
+		WHERE p.deleted_at IS NULL
+	`); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var sk, title string
+			if rows.Scan(&sk, &title) == nil {
+				projUsage[sk] = append(projUsage[sk], "Project: "+title)
+			}
+		}
+	}
+	settingsText := map[string]string{}
+	if sRows, err := s.store.DB.QueryContext(r.Context(), `SELECT key, value_json FROM site_settings`); err == nil {
+		defer sRows.Close()
+		for sRows.Next() {
+			var k, v string
+			if sRows.Scan(&k, &v) == nil {
+				settingsText[k] = v
+			}
+		}
+	}
+
+	var items []mediaItem
+	for _, prefix := range prefixes {
+		objs, err := s.storage.List(r.Context(), prefix)
+		if err != nil {
+			continue
+		}
+		for _, obj := range objs {
+			if strings.HasPrefix(obj.Key, "orig/") {
+				continue
+			}
+			parts := strings.Split(obj.Key, "/")
+			folder := parts[0]
+			filename := parts[len(parts)-1]
+			ct := obj.ContentType
+			if ct == "" {
+				lower := strings.ToLower(filename)
+				switch {
+				case strings.HasSuffix(lower, ".png"):
+					ct = "image/png"
+				case strings.HasSuffix(lower, ".webp"):
+					ct = "image/webp"
+				case strings.HasSuffix(lower, ".jpg"), strings.HasSuffix(lower, ".jpeg"):
+					ct = "image/jpeg"
+				case strings.HasSuffix(lower, ".mp4"):
+					ct = "video/mp4"
+				case strings.HasSuffix(lower, ".pdf"):
+					ct = "application/pdf"
+				default:
+					ct = "application/octet-stream"
+				}
+			}
+			used := append([]string{}, projUsage[obj.Key]...)
+			mediaURL := "/portfolio-api/media/" + obj.Key
+			for sKey, sVal := range settingsText {
+				if strings.Contains(sVal, mediaURL) || strings.Contains(sVal, obj.Key) {
+					used = append(used, "Settings: "+sKey)
+				}
+			}
+			lm := ""
+			if !obj.LastModified.IsZero() {
+				lm = obj.LastModified.UTC().Format("2006-01-02T15:04:05Z")
+			}
+			items = append(items, mediaItem{
+				Key:          obj.Key,
+				URL:          mediaURL,
+				Folder:       folder,
+				Filename:     filename,
+				ContentType:  ct,
+				Size:         obj.Size,
+				LastModified: lm,
+				UsedIn:       used,
+			})
+		}
+	}
+	if items == nil {
+		items = []mediaItem{}
+	}
+	writeJSON(w, 200, map[string]any{"items": items})
+}
+
+func (s *Server) deleteGlobalMedia(w http.ResponseWriter, r *http.Request) {
+	key, err := safeObjectKey(r.URL.Query().Get("key"))
+	if err != nil || strings.HasPrefix(key, "orig/") {
+		apiError(w, 400, "invalid media key")
+		return
+	}
+	usedIn := s.findMediaUsages(r.Context(), key)
+	force := r.URL.Query().Get("force") == "true"
+	if len(usedIn) > 0 && !force {
+		writeJSON(w, 409, map[string]any{
+			"error":  "Media sedang digunakan. Konfirmasi penghapusan paksa jika yakin.",
+			"usedIn": usedIn,
+		})
+		return
+	}
+	if err := s.storage.Delete(r.Context(), key); err != nil {
+		apiError(w, 502, "storage unavailable")
+		return
+	}
+	session := currentSession(r)
+	s.store.Audit(r.Context(), session.AdminID, "media.delete", "site-media", key, clientIP(r))
+	writeJSON(w, 200, map[string]any{"deleted": true, "key": key})
 }
 
 // ─────────────────────────── Work media replace / alt ───────────────────────────

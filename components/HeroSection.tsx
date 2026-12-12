@@ -317,7 +317,7 @@ export default function HeroSection() {
           transition: "opacity 1s ease 0.8s",
         }}
       >
-        {slides.map((s, idx) => {
+        {heroSlides.map((s, idx) => {
           const isActive = idx === currentSlide;
           return (
             <button
