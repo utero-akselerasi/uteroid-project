@@ -12,6 +12,7 @@ import {
   type AdminProject,
   type MediaItem,
 } from "./AdminDashboard";
+import { normalizeListResponse } from "@/lib/admin-data";
 import styles from "./AdminCms.module.css";
 import legacyStyles from "./AdminDashboard.module.css";
 
@@ -37,7 +38,15 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
     try {
       const data = await api(`admin/projects/${id}`);
       setProject(data);
-      setMedia(Array.isArray(data?.media) ? data.media : []);
+      try {
+        const mediaData = await api(`admin/projects/${id}/media`);
+        setMedia(normalizeListResponse<MediaItem>(mediaData, "media"));
+      } catch (err) {
+        setMedia([]);
+        notify.error(
+          `Proyek termuat, tetapi daftar media gagal dimuat: ${err instanceof Error ? err.message : "format respons tidak valid."}`,
+        );
+      }
       setIsDirty(false);
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Gagal memuat data proyek.");
@@ -56,6 +65,11 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
   };
 
   async function saveProject(p: AdminProject) {
+    if (!p.title.trim() || !p.client.trim()) {
+      notify.error("Judul dan client wajib diisi sebelum proyek disimpan.");
+      return;
+    }
+
     setBusy(true);
     try {
       const payload = {
@@ -67,12 +81,15 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
         setProject(updated);
         setMedia(Array.isArray(updated?.media) ? updated.media : media);
         setIsDirty(false);
-        await triggerSiteRevalidate(["/", "/work", `/work/${updated.routeSlug || p.routeSlug}`]);
+        void triggerSiteRevalidate(["/", "/work", `/work/${updated.routeSlug || p.routeSlug}`]);
         notify.success("Project updated successfully.");
       } else {
         const created = await api("admin/projects", { method: "POST", body: JSON.stringify(payload) }, csrfToken);
+        if (!created?.id) throw new Error("Proyek tersimpan tanpa ID yang valid.");
+        setProject(created);
+        setMedia([]);
         setIsDirty(false);
-        await triggerSiteRevalidate(["/", "/work"]);
+        void triggerSiteRevalidate(["/", "/work"]);
         notify.success("Project created successfully.");
         router.replace(`/admin/projects/${created.id}`);
       }
@@ -96,7 +113,7 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
     try {
       await api(`admin/projects/${p.id}`, { method: "DELETE" }, csrfToken);
       setIsDirty(false);
-      await triggerSiteRevalidate(["/", "/work"]);
+      void triggerSiteRevalidate(["/", "/work"]);
       notify.success("Project deleted successfully.");
       router.push("/admin/projects");
     } catch (err) {
@@ -108,7 +125,7 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
 
   async function reloadMedia(projectId: number) {
     const data = await api(`admin/projects/${projectId}/media`);
-    setMedia(Array.isArray(data?.media) ? data.media : []);
+    setMedia(normalizeListResponse<MediaItem>(data, "media"));
   }
 
   async function uploadMedia(p: AdminProject, type: string, files: File[]) {
@@ -122,7 +139,7 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
         await api(`admin/projects/${p.id}/media`, { method: "POST", body: form }, csrfToken);
       }
       await reloadMedia(p.id);
-      await triggerSiteRevalidate(["/", "/work", `/work/${p.routeSlug}`]);
+      void triggerSiteRevalidate(["/", "/work", `/work/${p.routeSlug}`]);
       notify.success(`${files.length} media ${type} berhasil diunggah.`);
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Gagal mengunggah media.");
@@ -144,7 +161,7 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
     try {
       await api(`admin/projects/${p.id}/media/${item.id}`, { method: "DELETE" }, csrfToken);
       await reloadMedia(p.id);
-      await triggerSiteRevalidate(["/work", `/work/${p.routeSlug}`]);
+      void triggerSiteRevalidate(["/work", `/work/${p.routeSlug}`]);
       notify.success("Media dihapus.");
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Gagal menghapus media.");
@@ -231,7 +248,7 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
       for (const file of files) form.append("files", file);
       await api(`admin/projects/${p.id}/deck`, { method: "POST", body: form }, csrfToken);
       await reloadMedia(p.id);
-      await triggerSiteRevalidate(["/work", `/work/${p.routeSlug}`]);
+      void triggerSiteRevalidate(["/work", `/work/${p.routeSlug}`]);
       notify.success(`${files.length} slide deck diperbarui.`);
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Gagal mengganti deck.");
@@ -249,7 +266,7 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
       for (const page of pages) form.append("files", page);
       await api(`admin/projects/${p.id}/deck`, { method: "POST", body: form }, csrfToken);
       await reloadMedia(p.id);
-      await triggerSiteRevalidate(["/work", `/work/${p.routeSlug}`]);
+      void triggerSiteRevalidate(["/work", `/work/${p.routeSlug}`]);
       notify.success(`PDF berhasil dikonversi menjadi ${pages.length} slide deck.`);
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Gagal memproses PDF.");
