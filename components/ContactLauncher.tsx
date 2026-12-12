@@ -1,18 +1,21 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import Link from "next/link";
 import { useTranslations } from "@/lib/useTranslations";
+import { whatsappAdmins } from "@/lib/contactData";
 
 interface ContactLauncherProps {
   isOpen: boolean;
   onClose: () => void;
+  triggerRef: RefObject<HTMLButtonElement | null>;
   isDarkText?: boolean;
 }
 
 export default function ContactLauncher({
   isOpen,
   onClose,
+  triggerRef,
   isDarkText = false,
 }: ContactLauncherProps) {
   const t = useTranslations();
@@ -25,7 +28,8 @@ export default function ContactLauncher({
     const handleClickOutside = (e: MouseEvent | TouchEvent) => {
       if (
         launcherRef.current &&
-        !launcherRef.current.contains(e.target as Node)
+        !launcherRef.current.contains(e.target as Node) &&
+        !triggerRef.current?.contains(e.target as Node)
       ) {
         onClose();
       }
@@ -46,7 +50,7 @@ export default function ContactLauncher({
       document.removeEventListener("touchstart", handleClickOutside);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, triggerRef]);
 
   if (!isOpen) return null;
 
@@ -79,6 +83,8 @@ export default function ContactLauncher({
         aria-label={t.contactChrome.channelsAria}
         className="fixed z-[1060] right-3 sm:right-6 top-16 md:top-[68px] w-[calc(100vw-1.5rem)] sm:w-[320px] max-w-[340px]"
         style={{
+          maxHeight: "calc(100dvh - 5rem)",
+          overflowY: "auto",
           animation: "contactLauncherFade 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards",
         }}
       >
@@ -178,70 +184,43 @@ export default function ContactLauncher({
                 </div>
               </div>
 
-              {/* Wahyu */}
-              <a
-                href="https://wa.me/6281999900900"
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "4px 6px",
-                  borderRadius: "4px",
-                  fontSize: "11px",
-                  color: textColor,
-                  textDecoration: "none",
-                  fontWeight: 500,
-                  transition: "background-color 0.15s ease, transform 0.15s ease",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = hoverBg;
-                  e.currentTarget.style.transform = "translateX(2px)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = "transparent";
-                  e.currentTarget.style.transform = "translateX(0)";
-                }}
-              >
-                <span>081 999 900 900 — Wahyu</span>
-                <span style={{ color: "#c91a1f", fontSize: "11px", fontWeight: "bold" }}>&rarr;</span>
-              </a>
-
-              {/* Utero */}
-              <a
-                href="https://wa.me/62817388616"
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "4px 6px",
-                  borderRadius: "4px",
-                  fontSize: "11px",
-                  color: textColor,
-                  textDecoration: "none",
-                  fontWeight: 500,
-                  transition: "background-color 0.15s ease, transform 0.15s ease",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = hoverBg;
-                  e.currentTarget.style.transform = "translateX(2px)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = "transparent";
-                  e.currentTarget.style.transform = "translateX(0)";
-                }}
-              >
-                <span>081 7388 616 — Utero</span>
-                <span style={{ color: "#c91a1f", fontSize: "11px", fontWeight: "bold" }}>&rarr;</span>
-              </a>
+              {whatsappAdmins.map((admin) => (
+                <a
+                  key={admin.name}
+                  href={admin.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    minHeight: "44px",
+                    padding: "6px 8px",
+                    borderRadius: "4px",
+                    fontSize: "11px",
+                    color: textColor,
+                    textDecoration: "none",
+                    fontWeight: 500,
+                    transition: "background-color 0.15s ease, transform 0.15s ease",
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = hoverBg;
+                    e.currentTarget.style.transform = "translateX(2px)";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = "transparent";
+                    e.currentTarget.style.transform = "translateX(0)";
+                  }}
+                >
+                  <span>{admin.name} · {admin.number}</span>
+                  <span style={{ color: "#c91a1f", fontSize: "11px", fontWeight: "bold" }}>&rarr;</span>
+                </a>
+              ))}
             </div>
 
             {/* 2. INSTAGRAM */}
             <a
-              href="https://www.instagram.com/uteroindonesia/?hl=en"
+              href="https://www.instagram.com/utero.design/"
               target="_blank"
               rel="noopener noreferrer"
               style={{
@@ -284,7 +263,7 @@ export default function ContactLauncher({
                     Instagram
                   </span>
                   <span style={{ fontSize: "10px", color: mutedColor }}>
-                    @uteroindonesia
+                    @utero.design
                   </span>
                 </div>
               </div>
