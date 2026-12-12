@@ -7,6 +7,7 @@ import { projects as legacyProjects } from "@/lib/projects";
 import AdminShell from "./AdminShell";
 import { useAdmin } from "./AdminContext";
 import { api, triggerSiteRevalidate } from "./adminApi";
+import { normalizeListResponse } from "@/lib/admin-data";
 import type { AdminProject } from "./AdminDashboard";
 import SeedSyncPanel from "./SeedSyncPanel";
 import styles from "./AdminCms.module.css";
@@ -18,6 +19,7 @@ export default function ProjectsListClient() {
 
   const [projects, setProjects] = useState<AdminProject[]>([]);
   const [loading, setLoading] = useState(true);
+  const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showSync, setShowSync] = useState(searchParams.get("sync") === "1");
 
@@ -43,9 +45,13 @@ export default function ProjectsListClient() {
     setLoading(true);
     try {
       const data = await api("admin/projects");
-      setProjects(Array.isArray(data?.projects) ? data.projects : []);
+      setProjects(normalizeListResponse<AdminProject>(data, "projects"));
+      setProjectLoadError(null);
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Gagal memuat daftar proyek.");
+      const message = err instanceof Error ? err.message : "Gagal memuat daftar proyek.";
+      setProjects([]);
+      setProjectLoadError(message);
+      notify.error(message);
     } finally {
       setLoading(false);
     }
@@ -234,6 +240,15 @@ export default function ProjectsListClient() {
               <tr>
                 <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "#71717a" }}>
                   Memuat daftar proyek…
+                </td>
+              </tr>
+            ) : projectLoadError ? (
+              <tr>
+                <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "#a11" }}>
+                  <div role="alert">Daftar proyek gagal dimuat: {projectLoadError}</div>
+                  <button type="button" className={`${styles.btnSecondary} ${styles.btnSm}`} onClick={() => void loadProjects()} style={{ marginTop: 12 }}>
+                    Coba lagi
+                  </button>
                 </td>
               </tr>
             ) : filtered.length === 0 ? (

@@ -203,17 +203,31 @@ const projectColumns = `id,slug,route_slug,title,client,year,category,industry,d
  description,excerpt,cover_image,hero_image,grid_cover_position,hover_image,gallery_images_json,video_json,
  featured,homepage_visible,priority,tags_json,details_json,status,published_at,created_at,updated_at`
 
+const adminProjectColumns = projectColumns + `,(SELECT COUNT(*) FROM project_media WHERE project_id=projects.id)`
+
 type scanner interface{ Scan(...any) error }
 
 func scanProject(row scanner) (Project, error) {
+	return scanProjectRow(row, false)
+}
+
+func scanAdminProject(row scanner) (Project, error) {
+	return scanProjectRow(row, true)
+}
+
+func scanProjectRow(row scanner, includeMediaCount bool) (Project, error) {
 	var p Project
 	var disciplines, gallery, tags, details string
 	var video sql.NullString
 	var published sql.NullTime
 	var homepageVisible bool
-	err := row.Scan(&p.ID, &p.Slug, &p.RouteSlug, &p.Title, &p.Client, &p.Year, &p.Category, &p.Industry, &disciplines,
+	values := []any{&p.ID, &p.Slug, &p.RouteSlug, &p.Title, &p.Client, &p.Year, &p.Category, &p.Industry, &disciplines,
 		&p.ShortDescription, &p.Description, &p.Excerpt, &p.CoverImage, &p.HeroImage, &p.GridCoverPosition, &p.HoverImage,
-		&gallery, &video, &p.Featured, &homepageVisible, &p.Priority, &tags, &details, &p.Status, &published, &p.CreatedAt, &p.UpdatedAt)
+		&gallery, &video, &p.Featured, &homepageVisible, &p.Priority, &tags, &details, &p.Status, &published, &p.CreatedAt, &p.UpdatedAt}
+	if includeMediaCount {
+		values = append(values, &p.MediaCount)
+	}
+	err := row.Scan(values...)
 	if err != nil {
 		return p, err
 	}
@@ -233,7 +247,11 @@ func scanProject(row scanner) (Project, error) {
 }
 
 func (s *Store) ListProjects(ctx context.Context, admin bool) ([]Project, error) {
-	query := `SELECT ` + projectColumns + ` FROM projects WHERE deleted_at IS NULL`
+	columns := projectColumns
+	if admin {
+		columns = adminProjectColumns
+	}
+	query := `SELECT ` + columns + ` FROM projects WHERE deleted_at IS NULL`
 	if !admin {
 		query += ` AND status='published'`
 	}
@@ -245,7 +263,12 @@ func (s *Store) ListProjects(ctx context.Context, admin bool) ([]Project, error)
 	defer rows.Close()
 	projects := []Project{}
 	for rows.Next() {
-		project, err := scanProject(rows)
+		var project Project
+		if admin {
+			project, err = scanAdminProject(rows)
+		} else {
+			project, err = scanProject(rows)
+		}
 		if err != nil {
 			return nil, err
 		}

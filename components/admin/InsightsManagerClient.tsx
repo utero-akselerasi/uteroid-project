@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import AdminShell from "./AdminShell";
 import { useAdmin } from "./AdminContext";
 import MediaField from "./MediaField";
 import RichTextEditor from "./RichTextEditor";
 import type { InsightArticleConfig } from "@/lib/siteSettings";
+import type { Insight } from "@/lib/types";
 import styles from "./AdminCms.module.css";
 
 function slugify(text: string): string {
@@ -34,7 +36,12 @@ const emptyArticle = (order: number): InsightArticleConfig => ({
   seoDescription: "",
 });
 
-export default function InsightsManagerClient() {
+interface InsightsManagerClientProps {
+  publicArticles: Insight[];
+  articleSource: "cms" | "local";
+}
+
+export default function InsightsManagerClient({ publicArticles, articleSource }: InsightsManagerClientProps) {
   const { settings, settingsLoading, savingSettings, saveSettings, setIsDirty, requestConfirm } = useAdmin();
 
   const [headerTitle, setHeaderTitle] = useState(settings.insights?.headerTitle || "Insights");
@@ -70,7 +77,7 @@ export default function InsightsManagerClient() {
           articles: cleaned,
         },
       },
-      "Insights saved & published.",
+      "Pengaturan dan fallback Insights tersimpan.",
     );
   };
 
@@ -99,14 +106,64 @@ export default function InsightsManagerClient() {
               markDirty();
             }}
           >
-            + Artikel Baru
+            + Artikel Fallback
           </button>
           <button type="button" className={styles.btnPrimary} onClick={handleSaveAll} disabled={savingSettings}>
-            {savingSettings ? "Menyimpan…" : "Simpan & Publikasikan"}
+            {savingSettings ? "Menyimpan…" : "Simpan Pengaturan & Fallback"}
           </button>
         </>
       }
     >
+      <section className={styles.card}>
+        <div className={styles.cardHeader}>
+          <div>
+            <h2 className={styles.cardTitle}>Artikel yang Tayang di Website</h2>
+            <p className={styles.cardDesc}>
+              {publicArticles.length} artikel terbaca dari {articleSource === "cms" ? "CMS Artikel API" : "fallback lokal"}.
+              {articleSource === "cms"
+                ? " Artikel live bersumber dari CMS dan read-only di panel ini; editor fallback di bawah tidak mengubah artikel CMS."
+                : " Website sedang memakai fallback lokal, yang dapat dikelola pada editor di bawah."}
+            </p>
+          </div>
+          <Link href="/insights" target="_blank" rel="noreferrer" className={`${styles.btnSecondary} ${styles.btnSm}`}>
+            Buka Halaman ↗
+          </Link>
+        </div>
+        <details>
+          <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 700 }}>
+            Lihat daftar artikel ({publicArticles.length})
+          </summary>
+          <div className={styles.tableWrap} style={{ marginTop: 12 }}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>Judul</th>
+                  <th>Kategori</th>
+                  <th>Tanggal</th>
+                  <th style={{ textAlign: "right" }}>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {publicArticles.length === 0 ? (
+                  <tr><td colSpan={4} style={{ textAlign: "center", padding: 24 }}>Belum ada artikel publik.</td></tr>
+                ) : publicArticles.map((article) => (
+                  <tr key={article.slug}>
+                    <td>{article.title}</td>
+                    <td>{article.category}</td>
+                    <td>{article.date || "—"}</td>
+                    <td style={{ textAlign: "right" }}>
+                      <Link href={`/insights/${encodeURIComponent(article.slug)}`} target="_blank" rel="noreferrer" className={`${styles.btnSecondary} ${styles.btnSm}`}>
+                        Lihat ↗
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
       {/* Header Copy */}
       <div className={styles.card}>
         <div className={styles.cardHeader}>
@@ -151,6 +208,13 @@ export default function InsightsManagerClient() {
           />
         </div>
       </div>
+
+      <section className={styles.card}>
+        <h2 className={styles.cardTitle}>Fallback Artikel Lokal</h2>
+        <p className={styles.cardDesc}>
+          Konten cadangan saat CMS Artikel API tidak tersedia. Menyimpan di sini tidak menimpa artikel live dari CMS.
+        </p>
+      </section>
 
       {/* Article Editor or List */}
       {editing ? (

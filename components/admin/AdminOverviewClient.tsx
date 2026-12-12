@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import AdminShell from "./AdminShell";
 import { useAdmin } from "./AdminContext";
 import { api } from "./adminApi";
+import { normalizeListResponse } from "@/lib/admin-data";
 import styles from "./AdminCms.module.css";
 
 interface AdminProjectSummary {
@@ -28,6 +29,11 @@ interface AuditEntry {
   actor?: string;
 }
 
+interface AdminOverviewClientProps {
+  insightsCount: number;
+  insightsOrigin: "cms" | "local";
+}
+
 const LEGACY_TAB_ROUTES: Record<string, string> = {
   projects: "/admin/projects",
   typography: "/admin/settings?section=appearance",
@@ -41,7 +47,7 @@ const LEGACY_TAB_ROUTES: Record<string, string> = {
   security: "/admin/security",
 };
 
-export default function AdminOverviewClient() {
+export default function AdminOverviewClient({ insightsCount, insightsOrigin }: AdminOverviewClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { settings, authenticated, settingsLoading } = useAdmin();
@@ -49,6 +55,7 @@ export default function AdminOverviewClient() {
   const [projects, setProjects] = useState<AdminProjectSummary[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
 
   // Legacy ?tab=... compatibility redirect
   useEffect(() => {
@@ -69,12 +76,24 @@ export default function AdminOverviewClient() {
     async function load() {
       setLoading(true);
       try {
-        const [projData, auditData] = await Promise.all([
-          api("admin/projects").catch(() => ({ projects: [] })),
-          api("admin/audit").catch(() => ({ logs: [] })),
+        const [projectResult, auditResult] = await Promise.allSettled([
+          api("admin/projects"),
+          api("admin/audit"),
         ]);
         if (!active) return;
-        setProjects(Array.isArray(projData?.projects) ? projData.projects : []);
+        if (projectResult.status === "fulfilled") {
+          try {
+            setProjects(normalizeListResponse<AdminProjectSummary>(projectResult.value, "projects"));
+            setProjectLoadError(null);
+          } catch (error) {
+            setProjects([]);
+            setProjectLoadError(error instanceof Error ? error.message : "Format respons proyek tidak valid.");
+          }
+        } else {
+          setProjects([]);
+          setProjectLoadError(projectResult.reason instanceof Error ? projectResult.reason.message : "Gagal memuat proyek.");
+        }
+        const auditData = auditResult.status === "fulfilled" ? auditResult.value : null;
         const logs = Array.isArray(auditData?.logs)
           ? auditData.logs
           : Array.isArray(auditData)
@@ -95,8 +114,6 @@ export default function AdminOverviewClient() {
   const draftProjects = projects.filter((p) => p.status === "draft").length;
   const featuredProjects = projects.filter((p) => p.featured).length;
   const totalMediaCount = projects.reduce((sum, p) => sum + (p.mediaCount || 0), 0);
-  const insightsArticles = settings.insights?.articles || [];
-  const publishedInsights = insightsArticles.filter((a) => a.status !== "draft").length;
 
   return (
     <AdminShell
@@ -118,25 +135,30 @@ export default function AdminOverviewClient() {
       <div className={styles.statsGrid}>
         <div className={styles.statCard}>
           <div className={styles.statLabel}>Published Projects</div>
-          <div className={styles.statValue}>{loading ? "…" : publishedProjects}</div>
+          <div className={styles.statValue}>{loading ? "…" : projectLoadError ? "—" : publishedProjects}</div>
         </div>
         <div className={styles.statCard}>
           <div className={styles.statLabel}>Draft Projects</div>
-          <div className={styles.statValue}>{loading ? "…" : draftProjects}</div>
+          <div className={styles.statValue}>{loading ? "…" : projectLoadError ? "—" : draftProjects}</div>
         </div>
         <div className={styles.statCard}>
           <div className={styles.statLabel}>Featured Work</div>
-          <div className={styles.statValue}>{loading ? "…" : featuredProjects}</div>
+          <div className={styles.statValue}>{loading ? "…" : projectLoadError ? "—" : featuredProjects}</div>
         </div>
         <div className={styles.statCard}>
-          <div className={styles.statLabel}>Insights Articles</div>
-          <div className={styles.statValue}>{settingsLoading ? "…" : publishedInsights}</div>
+          <div className={styles.statLabel}>Insights Articles · {insightsOrigin === "cms" ? "CMS API" : "Fallback Lokal"}</div>
+          <div className={styles.statValue}>{settingsLoading ? "…" : insightsCount}</div>
         </div>
         <div className={styles.statCard}>
           <div className={styles.statLabel}>Project Media Assets</div>
-          <div className={styles.statValue}>{loading ? "…" : totalMediaCount}</div>
+          <div className={styles.statValue}>{loading ? "…" : projectLoadError ? "—" : totalMediaCount}</div>
         </div>
       </div>
+      {projectLoadError && (
+        <div className={styles.card} role="alert" style={{ marginTop: 16, color: "#a11" }}>
+          Data proyek gagal dimuat: {projectLoadError}. Statistik proyek ditandai “—” agar tidak terlihat seperti data kosong.
+        </div>
+      )}
 
       <div className={styles.grid2}>
         {/* Quick Actions */}
@@ -223,6 +245,8 @@ export default function AdminOverviewClient() {
           </div>
           {loading ? (
             <p style={{ fontSize: 13, color: "#71717a" }}>Memuat proyek…</p>
+          ) : projectLoadError ? (
+            <p role="alert" style={{ fontSize: 13, color: "#a11" }}>Daftar proyek tidak tersedia karena gagal dimuat.</p>
           ) : projects.length === 0 ? (
             <p style={{ fontSize: 13, color: "#71717a" }}>Belum ada proyek di database.</p>
           ) : (

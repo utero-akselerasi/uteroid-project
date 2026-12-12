@@ -3,11 +3,11 @@ package app
 import "time"
 
 type ProjectDetails struct {
-	Scope          []string `json:"scope,omitempty"`
-	Challenge      string   `json:"challenge,omitempty"`
-	Solution       string   `json:"solution,omitempty"`
-	Deliverables   []string `json:"deliverables,omitempty"`
-	}
+	Scope        []string `json:"scope,omitempty"`
+	Challenge    string   `json:"challenge,omitempty"`
+	Solution     string   `json:"solution,omitempty"`
+	Deliverables []string `json:"deliverables,omitempty"`
+}
 
 type ProjectVideo struct {
 	Type        string `json:"type"`
@@ -41,6 +41,7 @@ type Project struct {
 	Tags              []string       `json:"tags,omitempty"`
 	Details           ProjectDetails `json:"details,omitempty"`
 	Status            string         `json:"status"`
+	MediaCount        int            `json:"mediaCount,omitempty"`
 	PublishedAt       *time.Time     `json:"publishedAt,omitempty"`
 	CreatedAt         time.Time      `json:"createdAt,omitempty"`
 	UpdatedAt         time.Time      `json:"updatedAt,omitempty"`

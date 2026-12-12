@@ -28,6 +28,27 @@ func testServer(t *testing.T) (*Store, *Server) {
 	return store, NewServer(Config{FrontendOrigin: "http://localhost:3020"}, store, nil)
 }
 
+func TestAdminProjectListIncludesMediaCount(t *testing.T) {
+	store, _ := testServer(t)
+	project := Project{Slug: "media-count-test", RouteSlug: "media-count-test", Title: "Media Count", Client: "Test", Status: "published"}
+	if err := store.SaveProject(t.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"cover/test.jpg", "gallery/test.jpg"} {
+		if _, err := store.DB.Exec(`INSERT INTO project_media(project_id,media_type,storage_key,original_filename,mime_type,file_size) VALUES(?,?,?,?,?,?)`, project.ID, "gallery", key, "test.jpg", "image/jpeg", 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	projects, err := store.ListProjects(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projects) != 1 || projects[0].MediaCount != 2 {
+		t.Fatalf("admin media count = %#v, want 2", projects)
+	}
+}
+
 func TestPasswordAndTOTP(t *testing.T) {
 	hash, err := hashPassword("correct-password")
 	if err != nil || !verifyPassword(hash, "correct-password") || verifyPassword(hash, "incorrect-password") {
