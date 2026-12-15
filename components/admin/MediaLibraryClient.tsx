@@ -115,8 +115,8 @@ export default function MediaLibraryClient() {
 
   return (
     <AdminShell
-      title="Media Library"
-      subtitle="Kelola seluruh gambar, video, dan dokumen PDF di penyimpanan produksi (SeaweedFS S3)."
+      title="Perpustakaan Media"
+      subtitle="Temukan dan kelola gambar, video, serta dokumen yang digunakan di website."
       breadcrumbs={[{ label: "Media Library" }]}
       actions={
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -176,41 +176,36 @@ export default function MediaLibraryClient() {
       {loading ? (
         <div className={styles.card}>Memuat aset media…</div>
       ) : filtered.length === 0 ? (
-        <div className={styles.card} style={{ textAlign: "center", padding: 40, color: "#71717a" }}>
-          Belum ada aset media yang cocok dengan filter.
+        <div className={styles.emptyState}>
+          <h2 className={styles.emptyStateTitle}>Aset tidak ditemukan</h2>
+          <p>Ubah pencarian atau filter, atau unggah gambar, video, dan dokumen baru.</p>
         </div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 16 }}>
           {filtered.map((item) => (
-            <div key={item.key} className={styles.card} style={{ padding: 12, marginBottom: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-              <div
-                onClick={() => setPreviewItem(item)}
-                style={{
-                  height: 140,
-                  background: "#f4f4f5",
-                  borderRadius: 6,
-                  overflow: "hidden",
-                  display: "grid",
-                  placeItems: "center",
-                  cursor: "pointer",
-                }}
-              >
+          <div key={item.key} className={`${styles.card} ${styles.mediaCard}`}>
+            <button type="button" className={styles.mediaPreviewButton} onClick={() => setPreviewItem(item)} aria-label={`Pratinjau ${item.filename}`}>
                 {item.contentType.startsWith("image/") ? (
-                  <img src={item.url} alt={item.filename} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                <img src={item.url} alt="" loading="lazy" />
                 ) : item.contentType.startsWith("video/") ? (
-                  <video src={item.url} style={{ width: "100%", height: "100%", objectFit: "cover" }} muted />
+                <video src={item.url} preload="metadata" muted />
                 ) : (
-                  <span style={{ fontSize: 12, fontWeight: 700, color: "#c91a1f" }}>PDF DOCUMENT</span>
+                <span className={styles.mediaFileIcon}>PDF</span>
                 )}
-              </div>
+              {item.contentType.startsWith("video/") && <span className={styles.mediaFileType}>VIDEO</span>}
+            </button>
 
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={item.filename}>
                   {item.filename}
                 </div>
-                <div style={{ fontSize: 11, color: "#71717a", marginTop: 2 }}>
-                  {item.folder} · {formatBytes(item.size)}
+              <div className={styles.mediaMetadata}>
+                <span>{item.contentType.startsWith("image/") ? "Gambar" : item.contentType.startsWith("video/") ? "Video" : "Dokumen"} · {item.folder}</span>
+                <span>{formatBytes(item.size)}</span>
                 </div>
+              <div style={{ fontSize: 11, color: "#71717a", marginTop: 4 }}>
+                Diunggah {item.lastModified ? new Date(item.lastModified).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "tanggal tidak tersedia"}
+              </div>
                 {item.usedIn && item.usedIn.length > 0 ? (
                   <div style={{ marginTop: 6, fontSize: 11, color: "#047857", background: "#ecfdf5", padding: "3px 7px", borderRadius: 4 }}>
                     Dipakai di {item.usedIn.length} tempat
@@ -241,7 +236,7 @@ export default function MediaLibraryClient() {
               <div>
                 <h3 className={styles.cardTitle}>{previewItem.filename}</h3>
                 <p className={styles.cardDesc}>
-                  {previewItem.contentType} · {formatBytes(previewItem.size)} · {previewItem.url}
+                  {previewItem.contentType} · {formatBytes(previewItem.size)} · Diunggah {previewItem.lastModified ? new Date(previewItem.lastModified).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "tanggal tidak tersedia"}
                 </p>
               </div>
               <button type="button" className={styles.btnSecondary} onClick={() => setPreviewItem(null)}>
@@ -262,6 +257,13 @@ export default function MediaLibraryClient() {
             <div style={{ fontSize: 12, color: "#52525b" }}>
               <strong>Penggunaan:</strong>{" "}
               {previewItem.usedIn?.length ? previewItem.usedIn.join(" · ") : "Tidak terdeteksi di project atau settings."}
+            </div>
+            <div className={styles.cardActions} style={{ justifyContent: "flex-end", marginTop: 16 }}>
+              <button type="button" className={styles.btnSecondary} onClick={() => void handleCopyUrl(previewItem.url)}>Salin alamat media</button>
+              <button type="button" className={styles.btnDanger} onClick={() => {
+                void handleDelete(previewItem);
+                setPreviewItem(null);
+              }}>Hapus file</button>
             </div>
           </div>
         </div>

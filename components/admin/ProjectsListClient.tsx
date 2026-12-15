@@ -25,6 +25,8 @@ export default function ProjectsListClient() {
   const [clientFilter, setClientFilter] = useState(searchParams.get("client") || "");
   const [yearFilter, setYearFilter] = useState(searchParams.get("year") || "all");
   const [statusFilter, setStatusFilter] = useState(searchParams.get("status") || "all");
+  const [sortOrder, setSortOrder] = useState("year-desc");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   // Sync filters to URL so browser Back/Forward preserves them
   useEffect(() => {
@@ -43,7 +45,7 @@ export default function ProjectsListClient() {
     setLoading(true);
     try {
       const data = await api("admin/projects");
-      setProjects(Array.isArray(data?.projects) ? data.projects : []);
+      setProjects(Array.isArray(data) ? data : Array.isArray(data?.projects) ? data.projects : []);
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Gagal memuat daftar proyek.");
     } finally {
@@ -63,14 +65,19 @@ export default function ProjectsListClient() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const c = clientFilter.trim().toLowerCase();
-    return projects.filter((p) => {
-      if (q && !p.title.toLowerCase().includes(q) && !p.routeSlug.toLowerCase().includes(q)) return false;
+    const matches = projects.filter((p) => {
+      if (q && !p.title.toLowerCase().includes(q) && !(p.routeSlug || "").toLowerCase().includes(q)) return false;
       if (c && !p.client.toLowerCase().includes(c)) return false;
       if (yearFilter !== "all" && String(p.year) !== yearFilter) return false;
       if (statusFilter !== "all" && p.status !== statusFilter) return false;
       return true;
     });
-  }, [projects, query, clientFilter, yearFilter, statusFilter]);
+    return matches.sort((a, b) => {
+      if (sortOrder === "year-asc") return Number(a.year) - Number(b.year);
+      if (sortOrder === "title") return a.title.localeCompare(b.title);
+      return Number(b.year) - Number(a.year);
+    });
+  }, [projects, query, clientFilter, yearFilter, statusFilter, sortOrder]);
 
   async function handleImportMissing() {
     setBusy(true);
@@ -141,11 +148,32 @@ export default function ProjectsListClient() {
     }
   }
 
+  async function handleToggleStatus(project: AdminProject) {
+    if (!project.id) return;
+    const nextStatus = project.status === "published" ? "draft" : "published";
+    setBusy(true);
+    try {
+      const full = await api(`admin/projects/${project.id}`);
+      await api(
+        `admin/projects/${project.id}`,
+        { method: "PUT", body: JSON.stringify({ ...full, status: nextStatus }) },
+        csrfToken,
+      );
+      setProjects((current) => current.map((item) => item.id === project.id ? { ...item, status: nextStatus } : item));
+      await triggerSiteRevalidate(["/", "/work"]);
+      notify.success(nextStatus === "published" ? "Proyek berhasil dipublikasikan." : "Proyek dipindahkan ke draft.");
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : "Gagal mengubah status publikasi proyek.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <AdminShell
-      title="Work / Portfolio"
+      title="Work / Portofolio"
       subtitle="Kelola seluruh studi kasus portofolio, media galeri, deck presentasi PDF, dan status publikasi."
-      breadcrumbs={[{ label: "Work / Portfolio" }]}
+      breadcrumbs={[{ label: "Work / Portofolio" }]}
       actions={
         <>
           <button type="button" className={styles.btnSecondary} onClick={() => setShowSync((v) => !v)}>
@@ -186,126 +214,79 @@ export default function ProjectsListClient() {
         </div>
       )}
 
-      {/* Filter Bar */}
       <div className={styles.card}>
+        <div className={styles.cardHeader}>
+          <div>
+            <h2 className={styles.cardTitle}>Daftar Proyek</h2>
+            <p className={styles.cardDesc}>{filtered.length} dari {projects.length} proyek · Pilih kartu untuk mengelola detail.</p>
+          </div>
+          <div className={styles.viewToggle} aria-label="Tampilan proyek">
+            <button type="button" className={viewMode === "grid" ? styles.viewToggleActive : ""} aria-pressed={viewMode === "grid"} onClick={() => setViewMode("grid")}>Grid</button>
+            <button type="button" className={viewMode === "list" ? styles.viewToggleActive : ""} aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")}>Daftar</button>
+          </div>
+        </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
-          <input
-            className={styles.input}
-            placeholder="Cari judul atau slug…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <input
-            className={styles.input}
-            placeholder="Filter klien…"
-            value={clientFilter}
-            onChange={(e) => setClientFilter(e.target.value)}
-          />
-          <select className={styles.select} value={yearFilter} onChange={(e) => setYearFilter(e.target.value)}>
+          <input className={styles.input} placeholder="Cari proyek atau slug…" aria-label="Cari proyek atau slug" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className={styles.input} placeholder="Nama klien…" aria-label="Filter nama klien" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} />
+          <select className={styles.select} aria-label="Filter tahun" value={yearFilter} onChange={(e) => setYearFilter(e.target.value)}>
             <option value="all">Semua Tahun</option>
-            {years.map((y) => (
-              <option key={y} value={y}>{y}</option>
-            ))}
+            {years.map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
-          <select className={styles.select} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <select className={styles.select} aria-label="Filter status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="all">Semua Status</option>
-            <option value="published">Published</option>
+            <option value="published">Tayang</option>
             <option value="draft">Draft</option>
-            <option value="archived">Archived</option>
+            <option value="archived">Diarsipkan</option>
+          </select>
+          <select className={styles.select} aria-label="Urutkan proyek" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)}>
+            <option value="year-desc">Tahun terbaru</option>
+            <option value="year-asc">Tahun terlama</option>
+            <option value="title">Nama A–Z</option>
           </select>
         </div>
       </div>
 
-      {/* Table */}
-      <div className={styles.tableWrap}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>Proyek</th>
-              <th>Klien</th>
-              <th>Tahun</th>
-              <th>Status</th>
-              <th>Prioritas</th>
-              <th style={{ textAlign: "right" }}>Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "#71717a" }}>
-                  Memuat daftar proyek…
-                </td>
-              </tr>
-            ) : filtered.length === 0 ? (
-              <tr>
-                <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "#71717a" }}>
-                  Tidak ada proyek yang cocok dengan filter.
-                </td>
-              </tr>
-            ) : (
-              filtered.map((p) => (
-                <tr key={p.id || p.routeSlug}>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{p.title}</div>
-                    <div style={{ fontSize: 11, color: "#71717a" }}>/work/{p.routeSlug}</div>
-                  </td>
-                  <td>{p.client}</td>
-                  <td>{p.year}</td>
-                  <td>
-                    <span
-                      className={`${styles.badge} ${
-                        p.status === "published"
-                          ? styles.badgePublished
-                          : p.status === "draft"
-                            ? styles.badgeDraft
-                            : styles.badgeArchived
-                      }`}
-                    >
-                      {p.status}
-                    </span>
-                    {p.featured && (
-                      <span className={styles.badge} style={{ marginLeft: 6, background: "#fef2f2", color: "#c91a1f" }}>
-                        Featured
-                      </span>
-                    )}
-                  </td>
-                  <td>{p.priority ?? 0}</td>
-                  <td style={{ textAlign: "right" }}>
-                    <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                      <Link href={`/admin/projects/${p.id}`} className={`${styles.btnSecondary} ${styles.btnSm}`}>
-                        Edit
-                      </Link>
-                      <button
-                        type="button"
-                        className={`${styles.btnSecondary} ${styles.btnSm}`}
-                        onClick={() => void handleDuplicate(p)}
-                        disabled={busy}
-                      >
-                        Duplikat
-                      </button>
-                      <Link
-                        href={`/admin/preview/${p.id}`}
-                        target="_blank"
-                        className={`${styles.btnSecondary} ${styles.btnSm}`}
-                      >
-                        Preview ↗
-                      </Link>
-                      <button
-                        type="button"
-                        className={`${styles.btnDanger} ${styles.btnSm}`}
-                        onClick={() => void handleDelete(p)}
-                        disabled={busy}
-                      >
-                        Hapus
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      {loading ? (
+        <div className={styles.emptyState}>Memuat daftar proyek…</div>
+      ) : filtered.length === 0 ? (
+        <div className={styles.emptyState}>
+          <h2 className={styles.emptyStateTitle}>{projects.length ? "Tidak ada proyek yang cocok" : "Belum ada proyek"}</h2>
+          <p>{projects.length ? "Coba ubah kata pencarian atau filter." : "Tambahkan proyek agar karya Utero tampil di portofolio."}</p>
+          {!projects.length && <Link href="/admin/projects/new" className={styles.btnPrimary}>Tambah Proyek Pertama</Link>}
+        </div>
+      ) : (
+        <div className={viewMode === "grid" ? styles.projectGrid : styles.projectList}>
+          {filtered.map((p) => (
+            <article key={p.id || p.routeSlug} className={styles.projectCard}>
+              <Link href={`/admin/projects/${p.id}`} className={styles.projectCoverLink} aria-label={`Kelola proyek ${p.title}`}>
+                {p.coverImage ? <img className={styles.projectCover} src={p.coverImage} alt={p.title} loading="lazy" /> : <span className={`${styles.projectCover} ${styles.projectCoverPlaceholder}`}>Cover belum ditambahkan</span>}
+              </Link>
+              <div className={styles.projectCardBody}>
+                <Link href={`/admin/projects/${p.id}`} className={styles.projectTitle}>{p.title}</Link>
+                <div className={styles.projectMeta}>{p.client} · {p.year}</div>
+                <p className={styles.projectCategory}>{p.category || "Kategori belum diatur"}</p>
+              </div>
+              <div className={styles.projectCardFooter}>
+                <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                  <span className={`${styles.badge} ${p.status === "published" ? styles.badgePublished : p.status === "draft" ? styles.badgeDraft : styles.badgeArchived}`}>
+                    {p.status === "published" ? "Tayang" : p.status === "draft" ? "Draft" : "Diarsipkan"}
+                  </span>
+                  {p.featured && <span className={styles.badge} style={{ background: "#fef2f2", color: "#c91a1f" }}>Pilihan</span>}
+                </div>
+                <div className={styles.cardActions}>
+                  <Link href={`/admin/projects/${p.id}`} className={`${styles.btnSecondary} ${styles.btnSm}`}>Edit</Link>
+                  <button type="button" className={`${styles.btnSecondary} ${styles.btnSm}`} onClick={() => void handleToggleStatus(p)} disabled={busy}>
+                    {p.status === "published" ? "Jadikan draft" : "Terbitkan"}
+                  </button>
+                  <Link href={`/admin/preview/${p.id}`} target="_blank" className={`${styles.btnSecondary} ${styles.btnSm}`}>Pratinjau</Link>
+                  <button type="button" className={`${styles.btnSecondary} ${styles.btnSm}`} onClick={() => void handleDuplicate(p)} disabled={busy}>Duplikat</button>
+                  <button type="button" className={`${styles.btnDanger} ${styles.btnSm}`} onClick={() => void handleDelete(p)} disabled={busy}>Hapus</button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
     </AdminShell>
   );
 }
