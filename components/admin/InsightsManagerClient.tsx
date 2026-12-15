@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AdminShell from "./AdminShell";
 import { useAdmin } from "./AdminContext";
@@ -25,7 +25,7 @@ const emptyArticle = (order: number): InsightArticleConfig => ({
   date: new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" }),
   readTime: "4 min read",
   excerpt: "",
-  coverImage: "/img/unnamed.webp",
+  coverImage: "",
   content: "",
   contentHtml: "<p>Tulis isi artikel di sini…</p>",
   status: "draft",
@@ -50,6 +50,8 @@ export default function InsightsManagerClient({ publicArticles, articleSource }:
   const [articles, setArticles] = useState<InsightArticleConfig[]>(settings.insights?.articles || []);
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [previewArticle, setPreviewArticle] = useState<InsightArticleConfig | null>(null);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
 
   useEffect(() => {
     if (settingsLoading) return;
@@ -82,6 +84,16 @@ export default function InsightsManagerClient({ publicArticles, articleSource }:
   };
 
   const editing = editingIdx !== null ? articles[editingIdx] : null;
+  const filteredArticles = useMemo(() => {
+    const search = query.trim().toLowerCase();
+    return articles
+      .map((article, index) => ({ article, index }))
+      .filter(({ article }) => {
+        const status = article.status || "published";
+        const matchesSearch = !search || [article.title, article.excerpt, article.category].some((value) => value.toLowerCase().includes(search));
+        return matchesSearch && (statusFilter === "all" || status === statusFilter);
+      });
+  }, [articles, query, statusFilter]);
 
   const updateEditing = (patch: Partial<InsightArticleConfig>) => {
     if (editingIdx === null) return;
@@ -91,14 +103,14 @@ export default function InsightsManagerClient({ publicArticles, articleSource }:
 
   return (
     <AdminShell
-      title="Insights Management"
-      subtitle="Kelola artikel publikasi, draft, jadwal tayang, kategori, dan SEO halaman Insights."
+      title="Artikel & Insights"
+      subtitle="Tulis, rapikan, dan publikasikan artikel untuk website Utero."
       breadcrumbs={[{ label: "Insights" }]}
       actions={
         <>
           <button
             type="button"
-            className={styles.btnSecondary}
+            className={styles.btnPrimary}
             onClick={() => {
               const next = emptyArticle(articles.length + 1);
               setArticles((prev) => [next, ...prev]);
@@ -344,101 +356,90 @@ export default function InsightsManagerClient({ publicArticles, articleSource }:
           </div>
         </div>
       ) : (
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Urutan</th>
-                <th>Judul Artikel</th>
-                <th>Kategori</th>
-                <th>Status</th>
-                <th style={{ textAlign: "right" }}>Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {articles.map((article, idx) => (
-                <tr key={`${article.slug}-${idx}`}>
-                  <td style={{ whiteSpace: "nowrap" }}>
-                    <button
-                      type="button"
-                      className={`${styles.btnSecondary} ${styles.btnSm}`}
-                      disabled={idx === 0}
-                      onClick={() => {
-                        setArticles((prev) => {
-                          const next = [...prev];
-                          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                          return next;
-                        });
-                        markDirty();
-                      }}
-                    >
-                      ↑
-                    </button>{" "}
-                    <button
-                      type="button"
-                      className={`${styles.btnSecondary} ${styles.btnSm}`}
-                      disabled={idx === articles.length - 1}
-                      onClick={() => {
-                        setArticles((prev) => {
-                          const next = [...prev];
-                          [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
-                          return next;
-                        });
-                        markDirty();
-                      }}
-                    >
-                      ↓
+        <div>
+          <div className={styles.card}>
+            <div className={styles.cardHeader}>
+              <div>
+                <h2 className={styles.cardTitle}>Daftar Artikel</h2>
+                <p className={styles.cardDesc}>{filteredArticles.length} dari {articles.length} artikel · Pilih artikel untuk mengedit.</p>
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 1fr) minmax(160px, 220px)", gap: 12 }}>
+              <input className={styles.input} placeholder="Cari judul, ringkasan, atau kategori…" aria-label="Cari artikel" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <select className={styles.select} aria-label="Filter status artikel" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="all">Semua status</option>
+                <option value="published">Tayang</option>
+                <option value="draft">Draft</option>
+                <option value="scheduled">Terjadwal</option>
+              </select>
+            </div>
+          </div>
+          {filteredArticles.length === 0 ? (
+            <div className={styles.emptyState}>
+              <h2 className={styles.emptyStateTitle}>{articles.length ? "Artikel tidak ditemukan" : "Belum ada artikel"}</h2>
+              <p>{articles.length ? "Coba kata kunci atau status lain." : "Buat artikel pertama untuk mulai berbagi cerita dan wawasan Utero."}</p>
+            </div>
+          ) : (
+            <div className={styles.articleGrid}>
+              {filteredArticles.map(({ article, index }) => (
+                <article key={`${article.slug}-${index}`} className={styles.articleCard}>
+                  <button type="button" className={styles.articleCoverLink} onClick={() => setEditingIdx(index)} aria-label={`Edit artikel ${article.title}`}>
+                    {article.coverImage ? <img className={styles.articleCover} src={article.coverImage} alt={article.title} loading="lazy" /> : <div className={styles.articleCover} />}
+                  </button>
+                  <div className={styles.articleCardBody}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                      <span className={styles.badge} style={{ background: "#f1f1ef", color: "#505057" }}>{article.category || "Tanpa kategori"}</span>
+                      <span className={`${styles.badge} ${article.status === "draft" || article.status === "scheduled" ? styles.badgeDraft : styles.badgePublished}`}>
+                        {article.status === "draft" ? "Draft" : article.status === "scheduled" ? "Terjadwal" : "Tayang"}
+                      </span>
+                    </div>
+                    <button type="button" className={styles.articleTitle} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer", marginTop: 10 }} onClick={() => setEditingIdx(index)}>
+                      {article.title}
                     </button>
-                  </td>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{article.title}</div>
-                    <div style={{ fontSize: 11, color: "#71717a" }}>
-                      /insights/{article.slug} · {article.date}
+                    <p className={styles.articleExcerpt}>{article.excerpt || "Belum ada ringkasan. Tambahkan deskripsi singkat agar pembaca tahu isi artikel."}</p>
+                    <div className={styles.articleMeta}>{article.date} · {article.readTime}</div>
+                  </div>
+                  <div className={styles.articleCardFooter}>
+                    <div style={{ display: "flex", gap: 5 }}>
+                      <button type="button" className={`${styles.btnSecondary} ${styles.btnSm}`} disabled={index === 0} aria-label="Pindahkan artikel ke atas" onClick={() => {
+                        setArticles((prev) => {
+                          const next = [...prev];
+                          [next[index - 1], next[index]] = [next[index], next[index - 1]];
+                          return next;
+                        });
+                        markDirty();
+                      }}>↑</button>
+                      <button type="button" className={`${styles.btnSecondary} ${styles.btnSm}`} disabled={index === articles.length - 1} aria-label="Pindahkan artikel ke bawah" onClick={() => {
+                        setArticles((prev) => {
+                          const next = [...prev];
+                          [next[index + 1], next[index]] = [next[index], next[index + 1]];
+                          return next;
+                        });
+                        markDirty();
+                      }}>↓</button>
                     </div>
-                  </td>
-                  <td>{article.category}</td>
-                  <td>
-                    <span
-                      className={`${styles.badge} ${
-                        article.status === "draft" ? styles.badgeDraft : styles.badgePublished
-                      }`}
-                    >
-                      {article.status || "published"}
-                    </span>
-                  </td>
-                  <td style={{ textAlign: "right" }}>
-                    <div style={{ display: "inline-flex", gap: 6 }}>
-                      <button type="button" className={`${styles.btnSecondary} ${styles.btnSm}`} onClick={() => setEditingIdx(idx)}>
-                        Edit
-                      </button>
-                      <button type="button" className={`${styles.btnSecondary} ${styles.btnSm}`} onClick={() => setPreviewArticle(article)}>
-                        Preview
-                      </button>
-                      <button
-                        type="button"
-                        className={`${styles.btnDanger} ${styles.btnSm}`}
-                        onClick={() => {
-                          void requestConfirm({
-                            title: `Hapus "${article.title}"?`,
-                            message: "Artikel akan dihapus dari daftar Insights.",
-                            confirmLabel: "Hapus",
-                            destructive: true,
-                          }).then((ok) => {
-                            if (ok) {
-                              setArticles((prev) => prev.filter((_, i) => i !== idx));
-                              markDirty();
-                            }
-                          });
-                        }}
-                      >
-                        Hapus
-                      </button>
+                    <div className={styles.cardActions}>
+                      <button type="button" className={`${styles.btnSecondary} ${styles.btnSm}`} onClick={() => setEditingIdx(index)}>Edit</button>
+                      <button type="button" className={`${styles.btnSecondary} ${styles.btnSm}`} onClick={() => setPreviewArticle(article)}>Pratinjau</button>
+                      <button type="button" className={`${styles.btnDanger} ${styles.btnSm}`} onClick={() => {
+                        void requestConfirm({
+                          title: `Hapus "${article.title}"?`,
+                          message: "Artikel akan dihapus dari daftar Insights.",
+                          confirmLabel: "Hapus",
+                          destructive: true,
+                        }).then((ok) => {
+                          if (ok) {
+                            setArticles((prev) => prev.filter((_, i) => i !== index));
+                            markDirty();
+                          }
+                        });
+                      }}>Hapus</button>
                     </div>
-                  </td>
-                </tr>
+                  </div>
+                </article>
               ))}
-            </tbody>
-          </table>
+            </div>
+          )}
         </div>
       )}
 

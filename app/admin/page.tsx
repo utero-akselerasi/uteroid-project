@@ -9,7 +9,7 @@ export default async function AdminHomePage() {
 
   return (
     <Suspense fallback={null}>
-      <AdminOverviewClient insightsCount={insights.length} insightsOrigin={origin} />
+      <AdminOverviewClient insightsCount={insights.length} insightsOrigin={origin} publicArticles={insights.slice(0, 4)} />
     </Suspense>
   );
 }

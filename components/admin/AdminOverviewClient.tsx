@@ -7,6 +7,7 @@ import AdminShell from "./AdminShell";
 import { useAdmin } from "./AdminContext";
 import { api } from "./adminApi";
 import { normalizeListResponse } from "@/lib/admin-data";
+import type { Insight } from "@/lib/types";
 import styles from "./AdminCms.module.css";
 
 interface AdminProjectSummary {
@@ -15,7 +16,9 @@ interface AdminProjectSummary {
   client: string;
   status: string;
   featured: boolean;
-  year: number;
+  year: number | string;
+  coverImage?: string;
+  category?: string;
   mediaCount?: number;
   routeSlug?: string;
 }
@@ -32,6 +35,7 @@ interface AuditEntry {
 interface AdminOverviewClientProps {
   insightsCount: number;
   insightsOrigin: "cms" | "local";
+  publicArticles: Insight[];
 }
 
 const LEGACY_TAB_ROUTES: Record<string, string> = {
@@ -47,15 +51,16 @@ const LEGACY_TAB_ROUTES: Record<string, string> = {
   security: "/admin/security",
 };
 
-export default function AdminOverviewClient({ insightsCount, insightsOrigin }: AdminOverviewClientProps) {
+export default function AdminOverviewClient({ insightsCount, insightsOrigin, publicArticles }: AdminOverviewClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { settings, authenticated, settingsLoading } = useAdmin();
+  const { settings, authenticated, notify } = useAdmin();
 
   const [projects, setProjects] = useState<AdminProjectSummary[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState("");
 
   // Legacy ?tab=... compatibility redirect
   useEffect(() => {
@@ -81,25 +86,35 @@ export default function AdminOverviewClient({ insightsCount, insightsOrigin }: A
           api("admin/audit"),
         ]);
         if (!active) return;
+
+        let projectError: string | null = null;
         if (projectResult.status === "fulfilled") {
           try {
             setProjects(normalizeListResponse<AdminProjectSummary>(projectResult.value, "projects"));
-            setProjectLoadError(null);
           } catch (error) {
             setProjects([]);
-            setProjectLoadError(error instanceof Error ? error.message : "Format respons proyek tidak valid.");
+            projectError = error instanceof Error ? error.message : "Format respons proyek tidak valid.";
           }
         } else {
           setProjects([]);
-          setProjectLoadError(projectResult.reason instanceof Error ? projectResult.reason.message : "Gagal memuat proyek.");
+          projectError = projectResult.reason instanceof Error ? projectResult.reason.message : "Gagal memuat proyek.";
         }
+        setProjectLoadError(projectError);
+        if (projectError) notify.error(projectError);
+
         const auditData = auditResult.status === "fulfilled" ? auditResult.value : null;
+        setLoadError(auditResult.status === "rejected" ? "Aktivitas audit gagal dimuat." : "");
         const logs = Array.isArray(auditData?.logs)
           ? auditData.logs
           : Array.isArray(auditData)
             ? auditData
             : [];
         setAuditLogs(logs.slice(0, 8));
+      } catch (err) {
+        if (!active) return;
+        const message = err instanceof Error ? err.message : "Gagal memuat ringkasan dashboard.";
+        setLoadError(message);
+        notify.error(message);
       } finally {
         if (active) setLoading(false);
       }
@@ -108,7 +123,7 @@ export default function AdminOverviewClient({ insightsCount, insightsOrigin }: A
     return () => {
       active = false;
     };
-  }, [authenticated]);
+  }, [authenticated, notify]);
 
   const publishedProjects = projects.filter((p) => p.status === "published").length;
   const draftProjects = projects.filter((p) => p.status === "draft").length;
@@ -117,8 +132,8 @@ export default function AdminOverviewClient({ insightsCount, insightsOrigin }: A
 
   return (
     <AdminShell
-      title="Studio Overview"
-      subtitle="Pusat kendali konten, desain global, portofolio, dan publikasi website Utero Indonesia."
+      title="Ringkasan Studio"
+      subtitle="Lihat status konten dan temukan bagian website yang ingin Anda perbarui."
       breadcrumbs={[{ label: "Overview" }]}
       actions={
         <>
@@ -126,31 +141,32 @@ export default function AdminOverviewClient({ insightsCount, insightsOrigin }: A
             + Proyek Baru
           </Link>
           <Link href="/admin/insights" className={styles.btnSecondary}>
-            Kelola Insights
+            Kelola Artikel
           </Link>
         </>
       }
     >
-      {/* Stats Row */}
+      {loadError && <div className={styles.emptyState} role="alert">{loadError} Muat ulang halaman untuk mencoba lagi.</div>}
+
       <div className={styles.statsGrid}>
         <div className={styles.statCard}>
-          <div className={styles.statLabel}>Published Projects</div>
+          <div className={styles.statLabel}>Proyek Tayang</div>
           <div className={styles.statValue}>{loading ? "…" : projectLoadError ? "—" : publishedProjects}</div>
         </div>
         <div className={styles.statCard}>
-          <div className={styles.statLabel}>Draft Projects</div>
+          <div className={styles.statLabel}>Proyek Draft</div>
           <div className={styles.statValue}>{loading ? "…" : projectLoadError ? "—" : draftProjects}</div>
         </div>
         <div className={styles.statCard}>
-          <div className={styles.statLabel}>Featured Work</div>
+          <div className={styles.statLabel}>Karya Pilihan</div>
           <div className={styles.statValue}>{loading ? "…" : projectLoadError ? "—" : featuredProjects}</div>
         </div>
         <div className={styles.statCard}>
-          <div className={styles.statLabel}>Insights Articles · {insightsOrigin === "cms" ? "CMS API" : "Fallback Lokal"}</div>
-          <div className={styles.statValue}>{settingsLoading ? "…" : insightsCount}</div>
+          <div className={styles.statLabel}>Artikel Tayang · {insightsOrigin === "cms" ? "CMS API" : "Fallback Lokal"}</div>
+          <div className={styles.statValue}>{insightsCount}</div>
         </div>
         <div className={styles.statCard}>
-          <div className={styles.statLabel}>Project Media Assets</div>
+          <div className={styles.statLabel}>Media Proyek</div>
           <div className={styles.statValue}>{loading ? "…" : projectLoadError ? "—" : totalMediaCount}</div>
         </div>
       </div>
@@ -165,29 +181,26 @@ export default function AdminOverviewClient({ insightsCount, insightsOrigin }: A
         <div className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
-              <h2 className={styles.cardTitle}>Quick Actions</h2>
-              <p className={styles.cardDesc}>Akses cepat ke area pengelolaan konten utama.</p>
+              <h2 className={styles.cardTitle}>Kelola Website</h2>
+              <p className={styles.cardDesc}>Pilih bagian website yang ingin Anda perbarui.</p>
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
-            <Link href="/admin/pages/home" className={styles.btnSecondary}>
-              Homepage &amp; Builder
-            </Link>
-            <Link href="/admin/settings" className={styles.btnSecondary}>
-              Branding &amp; Warna
-            </Link>
-            <Link href="/admin/media" className={styles.btnSecondary}>
-              Media Library
-            </Link>
-            <Link href="/admin/services" className={styles.btnSecondary}>
-              Kelola Services
-            </Link>
-            <Link href="/admin/pages/studio" className={styles.btnSecondary}>
-              Studio &amp; Kontak
-            </Link>
-            <Link href="/admin/translations" className={styles.btnSecondary}>
-              Translations &amp; SEO
-            </Link>
+          <div className={styles.quickActionGrid}>
+            {[
+              { href: "/admin/projects", title: "Work / Portofolio", description: "Kelola studi kasus dan proyek." },
+              { href: "/admin/insights", title: "Artikel & Insights", description: "Tulis dan publikasikan artikel." },
+              { href: "/admin/media", title: "Perpustakaan Media", description: "Cari gambar, video, dan dokumen." },
+              { href: "/admin/pages/home", title: "Beranda", description: "Perbarui konten halaman utama." },
+              { href: "/admin/services", title: "Layanan", description: "Atur layanan yang ditawarkan." },
+              { href: "/admin/settings", title: "Brand & Pengaturan", description: "Kelola tampilan dan informasi studio." },
+            ].map((item, index) => (
+              <Link key={item.href} href={item.href} className={styles.quickAction}>
+                <span className={styles.quickActionIndex}>0{index + 1}</span>
+                <span className={styles.quickActionTitle}>{item.title}</span>
+                <span className={styles.quickActionDesc}>{item.description}</span>
+                <span className={styles.quickActionArrow} aria-hidden="true">↗</span>
+              </Link>
+            ))}
           </div>
         </div>
 
@@ -201,11 +214,11 @@ export default function AdminOverviewClient({ insightsCount, insightsOrigin }: A
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
             <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: 8, borderBottom: "1px solid #f4f4f5" }}>
-              <span style={{ color: "#71717a" }}>Typeface Aktif</span>
+              <span style={{ color: "#71717a" }}>Jenis huruf</span>
               <span style={{ fontWeight: 600 }}>{settings.typography?.typeface || "Default"}</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: 8, borderBottom: "1px solid #f4f4f5" }}>
-              <span style={{ color: "#71717a" }}>Primary Brand Color</span>
+              <span style={{ color: "#71717a" }}>Warna utama</span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
                 <span
                   style={{
@@ -220,24 +233,51 @@ export default function AdminOverviewClient({ insightsCount, insightsOrigin }: A
               </span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: 8, borderBottom: "1px solid #f4f4f5" }}>
-              <span style={{ color: "#71717a" }}>Homepage Mode</span>
+              <span style={{ color: "#71717a" }}>Tampilan beranda</span>
               <span style={{ fontWeight: 600, textTransform: "capitalize" }}>{settings.homepage?.mode || "random"}</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#71717a" }}>WhatsApp Admins</span>
+              <span style={{ color: "#71717a" }}>Kontak WhatsApp</span>
               <span style={{ fontWeight: 600 }}>{settings.contacts?.whatsappAdmins?.length || 5} Aktif</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Recent Projects & Audit Logs */}
+      {/* Recent content and activity */}
       <div className={styles.grid2}>
-        <div className={styles.card}>
+                <div className={styles.card}>
+          <div className={styles.cardHeader}>
+            <div>
+              <h2 className={styles.cardTitle}>Insights Terbaru</h2>
+              <p className={styles.cardDesc}>{insightsCount} artikel publik dari {insightsOrigin === "cms" ? "CMS Artikel API" : "fallback lokal"}.</p>
+            </div>
+            <Link href="/admin/insights" className={`${styles.btnSecondary} ${styles.btnSm}`}>Kelola Artikel</Link>
+          </div>
+          {publicArticles.length === 0 ? (
+            <p style={{ fontSize: 13, color: "#71717a" }}>Belum ada artikel publik.</p>
+          ) : (
+            <div className={styles.recentProjectList}>
+              {publicArticles.map((article) => (
+                <Link key={article.slug} href={`/insights/${encodeURIComponent(article.slug)}`} className={styles.recentProject}>
+                  {article.coverImage ? <img src={article.coverImage} alt="" loading="lazy" /> : <span className={styles.recentProjectPlaceholder} aria-hidden="true">A</span>}
+                  <span className={styles.recentProjectInfo}>
+                    <span className={styles.recentProjectTitle}>{article.title}</span>
+                    <span className={styles.recentProjectMeta}>{article.category} · {article.date}</span>
+                    <span className={styles.recentProjectMeta}>{article.excerpt || "Ringkasan belum ditambahkan."}</span>
+                  </span>
+                  <span className={`${styles.badge} ${styles.badgePublished}`}>Tayang</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+
+<div className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
               <h2 className={styles.cardTitle}>Proyek Terbaru</h2>
-              <p className={styles.cardDesc}>Klik untuk mengedit detail, media, atau status publikasi.</p>
+              <p className={styles.cardDesc}>Pilih karya untuk mengedit gambar, detail, dan publikasi.</p>
             </div>
             <Link href="/admin/projects" className={`${styles.btnSecondary} ${styles.btnSm}`}>
               Lihat Semua
@@ -250,28 +290,15 @@ export default function AdminOverviewClient({ insightsCount, insightsOrigin }: A
           ) : projects.length === 0 ? (
             <p style={{ fontSize: 13, color: "#71717a" }}>Belum ada proyek di database.</p>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div className={styles.recentProjectList}>
               {projects.slice(0, 6).map((p) => (
-                <Link
-                  key={p.id}
-                  href={`/admin/projects/${p.id}`}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "10px 12px",
-                    border: "1px solid #ececef",
-                    borderRadius: 6,
-                    textDecoration: "none",
-                    color: "inherit",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 13 }}>{p.title}</div>
-                    <div style={{ fontSize: 11, color: "#71717a" }}>
-                      {p.client} · {p.year}
-                    </div>
-                  </div>
+                <Link key={p.id} href={`/admin/projects/${p.id}`} className={styles.recentProject}>
+                  {p.coverImage ? <img src={p.coverImage} alt="" loading="lazy" /> : <span className={styles.recentProjectPlaceholder} aria-hidden="true">U</span>}
+                  <span className={styles.recentProjectInfo}>
+                    <span className={styles.recentProjectTitle}>{p.title}</span>
+                    <span className={styles.recentProjectMeta}>{p.client} · {p.year}</span>
+                    <span className={styles.recentProjectMeta}>{p.category || "Kategori belum diatur"}</span>
+                  </span>
                   <span
                     className={`${styles.badge} ${
                       p.status === "published"
