@@ -440,6 +440,15 @@ func (s *Server) importProjects(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]int{"imported": count})
 }
 
+func (s *Server) cleanupUploadedMedia(ctx context.Context, projectID int64, key string) {
+	if _, err := s.store.DB.ExecContext(ctx, `DELETE FROM project_media WHERE project_id=? AND storage_key=?`, projectID, key); err != nil {
+		slog.Warn("failed to roll back uploaded media row", "project", projectID, "key", key, "error", err)
+	}
+	if err := s.storage.Delete(ctx, key); err != nil {
+		slog.Warn("failed to roll back uploaded media object", "project", projectID, "key", key, "error", err)
+	}
+}
+
 func (s *Server) uploadMedia(w http.ResponseWriter, r *http.Request) {
 	id, err := parseID(r.PathValue("id"))
 	if err != nil {
@@ -499,12 +508,23 @@ func (s *Server) uploadMedia(w http.ResponseWriter, r *http.Request) {
 	_ = s.store.DB.QueryRowContext(r.Context(), `SELECT COALESCE(MAX(sort_order),0)+1 FROM project_media WHERE project_id=? AND media_type=?`, id, mediaType).Scan(&nextOrder)
 	result, err := s.store.DB.ExecContext(r.Context(), `INSERT INTO project_media(project_id,media_type,storage_key,original_filename,mime_type,file_size,width,height,alt_text,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, mediaType, key, filepath.Base(header.Filename), contentType, len(data), config.Width, config.Height, r.FormValue("altText"), nextOrder)
 	if err != nil {
+		s.cleanupUploadedMedia(r.Context(), id, key)
 		apiError(w, 500, "unable to save media")
 		return
 	}
-	mediaID, _ := result.LastInsertId()
+	mediaID, err := result.LastInsertId()
+	if err != nil {
+		s.cleanupUploadedMedia(r.Context(), id, key)
+		apiError(w, 500, "unable to save media")
+		return
+	}
 	url := "/portfolio-api/media/" + key
-	project, _ = s.store.GetProject(r.Context(), id, false, true)
+	project, err = s.store.GetProject(r.Context(), id, false, true)
+	if err != nil {
+		s.cleanupUploadedMedia(r.Context(), id, key)
+		apiError(w, 500, "unable to load project after media upload")
+		return
+	}
 	switch mediaType {
 	case "cover":
 		project.CoverImage = url
@@ -515,7 +535,12 @@ func (s *Server) uploadMedia(w http.ResponseWriter, r *http.Request) {
 		project.GalleryImages = append(project.GalleryImages, url)
 	}
 	if mediaType != "deck" {
-		_ = s.store.SaveProject(r.Context(), &project)
+		if err = s.store.SaveProject(r.Context(), &project); err != nil {
+			slog.Error("failed to link uploaded media to project", "project", id, "media", mediaID, "error", err)
+			s.cleanupUploadedMedia(r.Context(), id, key)
+			apiError(w, 500, "unable to link media to project")
+			return
+		}
 	} else {
 		// A new last page may turn the previous last page into an interior
 		// slide that now needs the watermark.

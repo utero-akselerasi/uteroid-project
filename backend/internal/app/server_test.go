@@ -3,6 +3,9 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -46,6 +49,78 @@ func TestAdminProjectListIncludesMediaCount(t *testing.T) {
 	}
 	if len(projects) != 1 || projects[0].MediaCount != 2 {
 		t.Fatalf("admin media count = %#v, want 2", projects)
+	}
+}
+
+func TestCoverUploadReturnsErrorAndCleansUpWhenProjectLinkFails(t *testing.T) {
+	store, _ := testServer(t)
+	storage := newFakeObjectStore()
+	server := NewServer(Config{FrontendOrigin: "http://localhost:3020"}, store, storage)
+	project := Project{Slug: "cover-upload-test", RouteSlug: "cover-upload-test", Title: "Cover Upload", Client: "Test", Status: "published"}
+	if err := store.SaveProject(t.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_cover_link BEFORE UPDATE OF cover_image ON projects
+WHEN NEW.cover_image <> OLD.cover_image
+BEGIN SELECT RAISE(ABORT, 'simulated cover link failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+
+	login := httptest.NewRecorder()
+	server.Handler().ServeHTTP(login, httptest.NewRequest(http.MethodPost, "/api/v1/admin/auth/login", bytes.NewBufferString(`{"username":"admin","password":"secure-password-for-tests"}`)))
+	if login.Code != http.StatusOK {
+		t.Fatalf("login status: %d %s", login.Code, login.Body.String())
+	}
+	var session struct {
+		CSRFToken string `json:"csrfToken"`
+	}
+	if err := json.Unmarshal(login.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	cookies := login.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatal("missing session cookie")
+	}
+
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	if err := form.WriteField("mediaType", "cover"); err != nil {
+		t.Fatal(err)
+	}
+	imageFile, err := form.CreateFormFile("file", "cover.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(imageFile, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/admin/projects/"+strconv.FormatInt(project.ID, 10)+"/media", &body)
+	request.Header.Set("Content-Type", form.FormDataContentType())
+	request.Header.Set("X-CSRF-Token", session.CSRFToken)
+	request.AddCookie(cookies[0])
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("upload status = %d, want %d: %s", response.Code, http.StatusInternalServerError, response.Body.String())
+	}
+
+	var mediaCount int
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM project_media WHERE project_id=?`, project.ID).Scan(&mediaCount); err != nil {
+		t.Fatal(err)
+	}
+	if mediaCount != 0 || storage.count() != 0 {
+		t.Fatalf("failed cover upload was not cleaned up: media rows=%d stored objects=%d", mediaCount, storage.count())
+	}
+	savedProject, err := store.GetProject(t.Context(), project.ID, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if savedProject.CoverImage != "" {
+		t.Fatalf("failed cover upload changed project cover: %q", savedProject.CoverImage)
 	}
 }
 
