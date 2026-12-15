@@ -145,3 +145,35 @@
 @media(max-width:900px){.mediaManager .mediaGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.deckControls{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.mediaSectionHead{align-items:start;flex-direction:column}.mediaUploadGroup,.deckPanel{padding:14px}.mediaManager .mediaGrid,.deckActions{grid-template-columns:minmax(0,1fr)}.mediaManager .upload{min-height:0;padding:16px}.deckReplace,.deckPdf{min-height:100px}.mediaAssetGrid{grid-template-columns:minmax(0,1fr)}.mediaAsset{grid-template-columns:72px minmax(0,1fr);gap:10px}.mediaPreview img{width:72px;height:72px}.mediaAssetActions button,.assetReplace{min-height:44px}.mediaAltInput{min-height:44px;font-size:16px}}
 @media(prefers-reduced-motion:reduce){.mediaManager .upload,.deckReplace,.deckPdf{transition:none}}
+
+.editorIntro{max-width:620px;margin:9px 0 0;color:#68645d;font-size:14px;line-height:1.55}
+.editorNav{position:sticky;top:8px;z-index:5;display:flex;align-items:stretch;gap:6px;overflow-x:auto;margin:0 -4px 22px;padding:8px 4px;background:#151515;border:1px solid #292929;box-shadow:0 8px 22px #17130d18;scrollbar-width:thin;overscroll-behavior-x:contain}
+.editorNavTitle{display:flex;align-items:center;flex:0 0 auto;padding:0 12px;color:#e31e24;font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase}
+.editorNavItem{display:flex;align-items:center;gap:10px;flex:1 0 150px;min-width:0;min-height:56px;padding:8px 12px;color:#dbd9d5;text-decoration:none;border:1px solid transparent;transition:background .16s,border-color .16s,color .16s}
+.editorNavItem:hover,.editorNavItem:focus-visible{background:#252525;color:#fff;outline:none}
+.editorNavItem:focus-visible{box-shadow:inset 0 0 0 2px #e31e24}
+.editorNavItemActive{background:#252525;border-color:#42403e;box-shadow:inset 3px 0 #e31e24}
+.editorNavNumber{align-self:flex-start;padding-top:2px;color:#ef5559;font-size:11px;font-weight:900;letter-spacing:.06em}
+.editorNavItem strong,.editorNavItem small{display:block}
+.editorNavItem strong{font-size:12px;font-weight:900}
+.editorNavItem small{margin-top:4px;color:#aaa6a0;font-size:10px;line-height:1.3}
+.editorSection{scroll-margin-top:92px;margin-top:20px;padding:22px;background:#fff;border:1px solid #dedad2;box-shadow:0 3px 12px #17130d08}
+.editorSection.section{margin-top:20px;padding-top:22px;border:1px solid #dedad2}
+.editorSectionHead{margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid #e8e5df}
+.editorSectionHead>span{color:#e31e24;font-size:10px;font-weight:900;letter-spacing:.13em;text-transform:uppercase}
+.editorSectionHead h3{margin:7px 0 4px;font-size:clamp(20px,2.2vw,26px);letter-spacing:-.035em;line-height:1.15;text-transform:none}
+.editorSectionHead p{margin:0;color:#6d6962;font-size:13px;line-height:1.5}
+.editorSection .grid2{gap:16px}
+.editorSection .field input:not([type=checkbox]),.editorSection .field select{min-height:48px;font-size:15px}
+.editorSection .field textarea{min-height:124px;font-size:15px;line-height:1.55}
+.editorHelp{display:block;color:#716c64;font-size:12px;line-height:1.45}
+.editorSection .check{min-height:44px;padding:10px 12px}
+.editorSection .check input{width:18px;height:18px;accent-color:#e31e24}
+.editorWarning{display:block;margin-top:8px;color:#854700;font-size:12px;line-height:1.5}
+.footerActions{position:sticky;bottom:10px;z-index:6;align-items:center;margin-top:24px;padding:12px;background:#151515;border:1px solid #343434;box-shadow:0 12px 32px #0003}
+.editorSaveActions{display:flex;justify-content:flex-end;gap:8px}
+.footerActions button{min-height:44px}
+.footerActions .ghost{background:#e7e3dc}
+@media(max-width:900px){.editorNav{top:4px;margin-inline:-8px}.editorNavTitle{padding-inline:8px}.editorNavItem{flex-basis:138px}.editorSection{scroll-margin-top:88px;padding:18px}.editorSection.section{padding-top:18px}}
+@media(max-width:600px){.editorIntro{font-size:13px}.editorNav{gap:4px;margin:0 -10px 16px;padding:6px 8px}.editorNavTitle{position:sticky;left:0;z-index:1;background:#151515}.editorNavItem{flex-basis:128px;min-height:54px;padding:8px}.editorNavItem small{font-size:9px}.editorSection{scroll-margin-top:78px;margin-top:14px;padding:15px}.editorSection.section{margin-top:14px;padding:15px}.editorSectionHead{margin-bottom:16px}.editorSection .grid2{gap:14px}.footerActions{bottom:6px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:16px -4px 0;padding:9px}.footerActions>div:first-child:empty{display:none}.footerActions>div:first-child:not(:empty){order:2}.editorSaveActions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}.editorSaveActions button{min-width:0;padding:10px 8px;font-size:10px}.footerActions .danger{width:100%}}
+@media(prefers-reduced-motion:reduce){.editorNavItem{transition:none}}

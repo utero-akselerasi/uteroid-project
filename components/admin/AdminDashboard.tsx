@@ -2237,6 +2237,26 @@ export function ProjectEditor({
   const details = project.details || {};
   const mediaTypes = Array.from(new Set(media.map((item) => item.mediaType)));
   const video = project.video || { type: "youtube", src: "", poster: "" };
+  const [activeSection, setActiveSection] = useState("project-info");
+
+  useEffect(() => {
+    const sections = ["project-info", "project-video", "project-settings", "project-case", "project-media"]
+      .map((id) => document.getElementById(id))
+      .filter((section): section is HTMLElement => Boolean(section));
+    if (!sections.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((first, second) => second.intersectionRatio - first.intersectionRatio)[0];
+        if (visible) setActiveSection(visible.target.id);
+      },
+      { rootMargin: "-15% 0px -65% 0px", threshold: [0, 0.15, 0.4] },
+    );
+    sections.forEach((section) => observer.observe(section));
+    return () => observer.disconnect();
+  }, []);
 
   const setVideo = (updates: Partial<typeof video>) => {
     const next = { ...video, ...updates };
@@ -2252,11 +2272,39 @@ export function ProjectEditor({
         <div>
           <div className={styles.eyebrow}>{project.id ? `Project #${project.id}` : "New Project"}</div>
           <h2>{project.title || "Proyek baru"}</h2>
+          <p className={styles.editorIntro}>Lengkapi informasi, media, dan konten. Perubahan tampil di website setelah disimpan.</p>
         </div>
-        <button className={styles.ghost} onClick={onBack}>
+        <button type="button" className={styles.ghost} onClick={onBack}>
           ← Kembali
         </button>
       </div>
+      <nav className={styles.editorNav} aria-label="Bagian editor proyek">
+        <span className={styles.editorNavTitle}>Bagian proyek</span>
+        {[
+          ["project-info", "Informasi", "Judul, client, status"],
+          ["project-video", "Video", "Tautan & tampilan video"],
+          ["project-settings", "Tampilan", "Kategori & penempatan"],
+          ["project-case", "Studi kasus", "Ringkasan & solusi"],
+          ["project-media", "Media", `${media.length} file tersimpan`],
+        ].map(([id, label, detail], index) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            className={`${styles.editorNavItem} ${activeSection === id ? styles.editorNavItemActive : ""}`}
+            aria-current={activeSection === id ? "location" : undefined}
+            onClick={() => setActiveSection(id)}
+          >
+            <span className={styles.editorNavNumber}>{String(index + 1).padStart(2, "0")}</span>
+            <span><strong>{label}</strong><small>{detail}</small></span>
+          </a>
+        ))}
+      </nav>
+      <section id="project-info" className={styles.editorSection}>
+        <header className={styles.editorSectionHead}>
+          <span>01 / Identitas</span>
+          <h3>Informasi proyek</h3>
+          <p>Nama proyek, client, URL portofolio, dan status tayang.</p>
+        </header>
       <div className={styles.grid2}>
         <Field label="Judul *">
           <input
@@ -2281,6 +2329,7 @@ export function ProjectEditor({
             onChange={(e) => set("slug", slugify(e.target.value))}
             required
           />
+          <small className={styles.editorHelp}>Dibuat dari judul; bisa diubah jika perlu.</small>
         </Field>
         <Field label="Slug URL *">
           <input
@@ -2289,6 +2338,7 @@ export function ProjectEditor({
             onChange={(e) => set("routeSlug", slugify(e.target.value))}
             required
           />
+          <small className={styles.editorHelp}>Alamat publik: /work/{project.routeSlug || "slug-proyek"}</small>
         </Field>
         <Field label="Tahun">
           <input value={project.year} onChange={(e) => set("year", e.target.value)} />
@@ -2310,20 +2360,19 @@ export function ProjectEditor({
             <option value="archived">Archived</option>
           </select>
           {!project.coverImage?.trim() && (
-            <small style={{ display: "block", marginTop: 8, color: "#9a4b00", lineHeight: 1.5 }}>
+            <small className={styles.editorWarning}>
               Proyek baru atau draft perlu cover sebelum tayang. Proyek lama yang sudah tayang tanpa cover tetap bisa diedit; unggah cover sebelum menurunkannya ke draft.
             </small>
           )}
         </Field>
-        <Field label="Ringkasan" className={styles.wide}>
-          <textarea value={project.shortDescription} onChange={(e) => set("shortDescription", e.target.value)} />
-        </Field>
-        <Field label="Deskripsi" className={styles.wide}>
-          <textarea value={project.description} onChange={(e) => set("description", e.target.value)} />
-        </Field>
       </div>
-      <section className={styles.section}>
-        <h3>Video</h3>
+      </section>
+      <section id="project-video" className={`${styles.section} ${styles.editorSection}`}>
+        <header className={styles.editorSectionHead}>
+          <span>02 / Video</span>
+          <h3>Video proyek</h3>
+          <p>Opsional. Tambahkan video YouTube, Vimeo, atau file MP4.</p>
+        </header>
         <div className={styles.grid2}>
           <Field label="Tipe video">
             <select value={video.type} onChange={(e) => setVideo({ type: e.target.value as "youtube" | "vimeo" | "file" })}>
@@ -2361,8 +2410,12 @@ export function ProjectEditor({
           </Field>
         </div>
       </section>
-      <section className={styles.section}>
-        <h3>Disiplin & metadata</h3>
+      <section id="project-settings" className={`${styles.section} ${styles.editorSection}`}>
+        <header className={styles.editorSectionHead}>
+          <span>03 / Klasifikasi</span>
+          <h3>Kategori & penempatan</h3>
+          <p>Pilih layanan terkait dan lokasi proyek di halaman website.</p>
+        </header>
         <div className={styles.checkGrid}>
           {disciplines.map((item) => (
             <label className={styles.check} key={item}>
@@ -2418,16 +2471,26 @@ export function ProjectEditor({
           </Field>
         </div>
       </section>
-      <section className={styles.section}>
-        <h3>Studi kasus</h3>
+      <section id="project-case" className={`${styles.section} ${styles.editorSection}`}>
+        <header className={styles.editorSectionHead}>
+          <span>04 / Cerita</span>
+          <h3>Konten studi kasus</h3>
+          <p>Ringkasan, konteks tantangan, dan solusi proyek.</p>
+        </header>
         <div className={styles.grid2}>
-          <Field label="Challenge">
+          <Field label="Ringkasan proyek" className={styles.wide}>
+            <textarea value={project.shortDescription} onChange={(e) => set("shortDescription", e.target.value)} />
+          </Field>
+          <Field label="Deskripsi proyek" className={styles.wide}>
+            <textarea value={project.description} onChange={(e) => set("description", e.target.value)} />
+          </Field>
+          <Field label="Tantangan">
             <textarea
               value={details.challenge || ""}
               onChange={(e) => set("details", { ...details, challenge: e.target.value })}
             />
           </Field>
-          <Field label="Solution">
+          <Field label="Solusi">
             <textarea
               value={details.solution || ""}
               onChange={(e) => set("details", { ...details, solution: e.target.value })}
@@ -2435,9 +2498,9 @@ export function ProjectEditor({
           </Field>
         </div>
       </section>
-      <section className={styles.section + " " + styles.mediaManager}>
+      <section id="project-media" className={styles.section + " " + styles.editorSection + " " + styles.mediaManager}>
         <div className={styles.mediaSectionHead}>
-          <div><div className={styles.eyebrow}>04 · Penyimpanan</div><h3>Media proyek</h3><p>Kelola gambar cover, hover, galeri, dan slide studi kasus dari satu tempat.</p></div>
+          <div><div className={styles.eyebrow}>05 / Aset</div><h3>Media proyek</h3><p>Cover muncul di kartu portofolio. Galeri dan slide melengkapi halaman studi kasus.</p></div>
           {media.length > 0 && <span className={styles.mediaCount}>{media.length} file tersimpan</span>}
         </div>
         {!project.id ? <div className={styles.mediaEmpty}>Simpan proyek dahulu sebelum menambahkan gambar.</div> : <>
@@ -2487,13 +2550,13 @@ export function ProjectEditor({
         </>}
       </section>
       <div className={styles.footerActions}>
-        <div>{project.id && <button className={styles.danger} onClick={() => onDelete(project)}>Hapus proyek</button>}</div>
-        <div className={styles.actions}>
-          <button className={styles.ghost} onClick={onBack}>
+        <div>{project.id && <button type="button" className={styles.danger} disabled={busy} onClick={() => onDelete(project)}>Hapus proyek</button>}</div>
+        <div className={styles.editorSaveActions}>
+          <button type="button" className={styles.ghost} onClick={onBack}>
             Batal
           </button>
-          <button className={styles.primary} disabled={busy} onClick={() => onSave(project)}>
-            {busy ? "Menyimpan…" : "Simpan proyek"}
+          <button type="button" className={styles.primary} disabled={busy} onClick={() => onSave(project)}>
+            {busy ? "Menyimpan…" : "Simpan perubahan"}
           </button>
         </div>
       </div>
