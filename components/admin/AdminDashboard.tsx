@@ -558,8 +558,29 @@ export default function AdminDashboard() {
         form.set("mediaType", mediaType);
         form.set("altText", project.title);
         try {
-          await api(`admin/projects/${project.id}/media`, { method: "POST", body: form }, session.csrfToken);
+          const result = await api(`admin/projects/${project.id}/media`, { method: "POST", body: form }, session.csrfToken);
+          if (!result?.id || !result?.url) throw new Error("Server tidak mengembalikan URL media.");
           uploaded++;
+          setMedia((current) => {
+            const sameType = current.filter((item) => item.mediaType === mediaType);
+            const sortOrder = sameType.reduce((highest, item) => Math.max(highest, item.sortOrder), 0) + 1;
+            return [...current, {
+              id: result.id,
+              mediaType,
+              url: result.url,
+              filename: file.name,
+              altText: project.title,
+              width: result.width,
+              height: result.height,
+              sortOrder,
+            }];
+          });
+          if (mediaType === "cover") {
+            setEditing((current) => {
+              if (!current || current.id !== project.id) return current;
+              return { ...current, coverImage: result.url, heroImage: result.url };
+            });
+          }
         } catch (caught) {
           const reason = caught instanceof Error ? caught.message : "Upload gagal";
           setError(`${file.name}: ${reason}. ${uploaded} dari ${files.length} file berhasil diunggah.`);
@@ -567,8 +588,12 @@ export default function AdminDashboard() {
         }
       }
       if (uploaded > 0) {
-        setEditing(await api(`admin/projects/${project.id}`));
-        setMedia(await api(`admin/projects/${project.id}/media`));
+        const [updatedProject, updatedMedia] = await Promise.all([
+          api(`admin/projects/${project.id}`),
+          api(`admin/projects/${project.id}/media`),
+        ]);
+        setEditing(updatedProject);
+        setMedia(updatedMedia);
         await loadProjects();
         if (uploaded === files.length) setNotice(`${uploaded} media berhasil diunggah.`);
       }
@@ -2164,6 +2189,22 @@ function MediaUpload({ type, busy, onUpload, onReplace }: { type: string; busy: 
     </label>
   );
 }
+function MediaPreviewStrip({ items, label, limit = 3, grid = false, className }: { items: MediaItem[]; label: string; limit?: number; grid?: boolean; className?: string }) {
+  if (!items.length) return null;
+  const previews = items.slice(-limit);
+  const layoutClass = [grid ? styles.mediaPreviewGrid : styles.mediaPreviewStrip, className || ""].filter(Boolean).join(" ");
+  return (
+    <div className={layoutClass} role="list" aria-label={label}>
+      {previews.map((item) => (
+        <div key={item.id} className={styles.mediaPreviewTile} role="listitem">
+          <img src={item.url} alt={item.altText || item.filename} width={160} height={100} loading={grid ? "lazy" : "eager"} decoding="async" />
+          <span>{label === "Slide studi kasus" ? `Slide ${item.sortOrder + 1}` : item.filename}</span>
+        </div>
+      ))}
+      {items.length > previews.length && <span className={styles.mediaPreviewMore}>+{items.length - previews.length} file lain</span>}
+    </div>
+  );
+}
 function MediaAltInput({ item, disabled, onSave }: { item: MediaItem; disabled?: boolean; onSave: (alt: string) => void }) {
   const [value, setValue] = useState(item.altText || "");
   return (
@@ -2240,7 +2281,13 @@ export function ProjectEditor({
   const mediaTypes = Array.from(new Set(media.map((item) => item.mediaType)));
   const coverMedia = media.find((item) => item.mediaType === "cover" && item.url === project.coverImage);
   const coverPreview = coverMedia?.url || project.coverImage;
-  const deckCount = media.filter((item) => item.mediaType === "deck").length;
+  const mediaForType = (type: string) => media
+    .filter((item) => item.mediaType === type)
+    .sort((first, second) => first.sortOrder - second.sortOrder);
+  const hoverMedia = mediaForType("hover");
+  const galleryMedia = mediaForType("gallery");
+  const deckMedia = mediaForType("deck");
+  const deckCount = deckMedia.length;
   const video = project.video || { type: "youtube", src: "", poster: "" };
   const [activeSection, setActiveSection] = useState("project-info");
 
@@ -2530,12 +2577,22 @@ export function ProjectEditor({
           <div className={styles.mediaUploadGroup}>
             <div className={styles.mediaGroupHeading}><div><strong>Gambar pendukung</strong><span>Hover image untuk efek interaksi; galeri untuk dokumentasi tambahan.</span></div></div>
             <div className={styles.mediaSecondaryGrid}>
-              {["hover", "gallery"].map((type) => <MediaUpload key={type} type={type} busy={busy} onUpload={(files) => onUpload(project, type, files)} />)}
+              {[
+                { type: "hover", items: hoverMedia },
+                { type: "gallery", items: galleryMedia },
+              ].map(({ type, items }) => (
+                <div key={type} className={styles.mediaSupportingCard}>
+                  <span className={styles.mediaSupportingCount}>{items.length} file tersimpan</span>
+                  <MediaUpload type={type} busy={busy} onUpload={(files) => onUpload(project, type, files)} />
+                  <MediaPreviewStrip items={items} label={type === "hover" ? "Hover image" : "Galeri proyek"} />
+                </div>
+              ))}
             </div>
           </div>
           <details className={styles.deckPanel}>
             <summary className={styles.mediaDisclosureSummary}>
               <span><strong>Slide studi kasus</strong><small>Tambahkan gambar atau buat slide dari PDF.</small></span>
+              <MediaPreviewStrip items={deckMedia} label="Slide studi kasus" className={styles.mediaDeckSummaryPreview} />
               <span className={styles.mediaDisclosureCount}>{deckCount} slide</span>
             </summary>
             <div className={styles.deckBody}>
@@ -2553,6 +2610,7 @@ export function ProjectEditor({
                   </label>
                 </div>
               </div>
+              <MediaPreviewStrip items={deckMedia} label="Slide studi kasus" limit={deckMedia.length} grid />
             </div>
           </details>
           <details className={styles.mediaLibrary}>
