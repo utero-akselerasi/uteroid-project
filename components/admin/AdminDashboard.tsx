@@ -2309,6 +2309,11 @@ export function ProjectEditor({
             <option value="published">Published</option>
             <option value="archived">Archived</option>
           </select>
+          {!project.coverImage?.trim() && (
+            <small style={{ display: "block", marginTop: 8, color: "#9a4b00", lineHeight: 1.5 }}>
+              Proyek baru atau draft perlu cover sebelum tayang. Proyek lama yang sudah tayang tanpa cover tetap bisa diedit; unggah cover sebelum menurunkannya ke draft.
+            </small>
+          )}
         </Field>
         <Field label="Ringkasan" className={styles.wide}>
           <textarea value={project.shortDescription} onChange={(e) => set("shortDescription", e.target.value)} />

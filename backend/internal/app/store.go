@@ -310,8 +310,28 @@ func validateProject(p *Project) error {
 	return nil
 }
 
+func (s *Store) validateProjectCover(ctx context.Context, p *Project) error {
+	if p.Status != "published" || strings.TrimSpace(p.CoverImage) != "" {
+		return nil
+	}
+	if p.ID == 0 {
+		return errors.New("cover image is required before publishing")
+	}
+	current, err := s.GetProject(ctx, p.ID, false, true)
+	if err != nil {
+		return err
+	}
+	if current.Status == "published" && strings.TrimSpace(current.CoverImage) == "" {
+		return nil
+	}
+	return errors.New("cover image is required before publishing")
+}
+
 func (s *Store) SaveProject(ctx context.Context, p *Project) error {
 	if err := validateProject(p); err != nil {
+		return err
+	}
+	if err := s.validateProjectCover(ctx, p); err != nil {
 		return err
 	}
 	if p.ID == 0 && p.Priority <= 0 {

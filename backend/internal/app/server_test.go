@@ -31,9 +31,66 @@ func testServer(t *testing.T) (*Store, *Server) {
 	return store, NewServer(Config{FrontendOrigin: "http://localhost:3020"}, store, nil)
 }
 
+func TestSaveProjectRequiresCoverToPublish(t *testing.T) {
+	store, _ := testServer(t)
+	project := Project{Slug: "cover-required", RouteSlug: "cover-required", Title: "Cover Required", Client: "Test", Status: "published"}
+	if err := store.SaveProject(t.Context(), &project); err == nil || err.Error() != "cover image is required before publishing" {
+		t.Fatalf("publishing without cover error = %v", err)
+	}
+
+	project.Status = "draft"
+	if err := store.SaveProject(t.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	project.Status = "published"
+	if err := store.SaveProject(t.Context(), &project); err == nil {
+		t.Fatal("draft was published without a cover")
+	}
+	project.Status = "draft"
+	project.CoverImage = "/portfolio-api/media/projects/1/cover/cover.png"
+	if err := store.SaveProject(t.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	project.Status = "published"
+	if err := store.SaveProject(t.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	project.CoverImage = ""
+	if err := store.SaveProject(t.Context(), &project); err == nil {
+		t.Fatal("published cover was removed")
+	}
+}
+
+func TestLegacyPublishedProjectWithoutCoverRemainsEditable(t *testing.T) {
+	store, _ := testServer(t)
+	project := Project{Slug: "legacy-no-cover", RouteSlug: "legacy-no-cover", Title: "Legacy", Client: "Test", Status: "draft"}
+	if err := store.SaveProject(t.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.ExecContext(t.Context(), `UPDATE projects SET status='published' WHERE id=?`, project.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	project, err := store.GetProject(t.Context(), project.ID, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project.Title = "Legacy updated"
+	if err := store.SaveProject(t.Context(), &project); err != nil {
+		t.Fatalf("legacy project edit failed: %v", err)
+	}
+	updated, err := store.GetProject(t.Context(), project.ID, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != "published" || updated.Title != "Legacy updated" || updated.CoverImage != "" {
+		t.Fatalf("legacy project changed unexpectedly: %#v", updated)
+	}
+}
+
 func TestAdminProjectListIncludesMediaCount(t *testing.T) {
 	store, _ := testServer(t)
-	project := Project{Slug: "media-count-test", RouteSlug: "media-count-test", Title: "Media Count", Client: "Test", Status: "published"}
+	project := Project{Slug: "media-count-test", RouteSlug: "media-count-test", Title: "Media Count", Client: "Test", Status: "draft"}
 	if err := store.SaveProject(t.Context(), &project); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +113,7 @@ func TestCoverUploadReturnsErrorAndCleansUpWhenProjectLinkFails(t *testing.T) {
 	store, _ := testServer(t)
 	storage := newFakeObjectStore()
 	server := NewServer(Config{FrontendOrigin: "http://localhost:3020"}, store, storage)
-	project := Project{Slug: "cover-upload-test", RouteSlug: "cover-upload-test", Title: "Cover Upload", Client: "Test", Status: "published"}
+	project := Project{Slug: "cover-upload-test", RouteSlug: "cover-upload-test", Title: "Cover Upload", Client: "Test", Status: "draft"}
 	if err := store.SaveProject(t.Context(), &project); err != nil {
 		t.Fatal(err)
 	}
@@ -124,6 +181,82 @@ BEGIN SELECT RAISE(ABORT, 'simulated cover link failure'); END`); err != nil {
 	}
 }
 
+func TestCoverReplacementRollsBackWhenProjectLinkFails(t *testing.T) {
+	store, _ := testServer(t)
+	storage := newFakeObjectStore()
+	server := NewServer(Config{FrontendOrigin: "http://localhost:3020"}, store, storage)
+	project := Project{
+		Slug: "cover-replace-test", RouteSlug: "cover-replace-test", Title: "Cover Replace", Client: "Test",
+		Status: "draft", CoverImage: "/portfolio-api/media/projects/1/cover/original.png",
+	}
+	if err := store.SaveProject(t.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	project.Status = "published"
+	if err := store.SaveProject(t.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	oldKey := "projects/1/cover/original.png"
+	result, err := store.DB.ExecContext(t.Context(), `INSERT INTO project_media(project_id,media_type,storage_key,original_filename,mime_type,file_size) VALUES(?,?,?,?,?,?)`, project.ID, "cover", oldKey, "original.png", "image/png", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaID, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.ExecContext(t.Context(), `CREATE TRIGGER reject_cover_replace BEFORE UPDATE OF cover_image ON projects
+WHEN NEW.cover_image <> OLD.cover_image
+BEGIN SELECT RAISE(ABORT, 'simulated cover link failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+
+	login := httptest.NewRecorder()
+	server.Handler().ServeHTTP(login, httptest.NewRequest(http.MethodPost, "/api/v1/admin/auth/login", bytes.NewBufferString(`{"username":"admin","password":"secure-password-for-tests"}`)))
+	if login.Code != http.StatusOK {
+		t.Fatalf("login status: %d %s", login.Code, login.Body.String())
+	}
+	var session struct {
+		CSRFToken string `json:"csrfToken"`
+	}
+	if err := json.Unmarshal(login.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	cookies := login.Result().Cookies()
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	imageFile, err := form.CreateFormFile("file", "replacement.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(imageFile, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPut, "/api/v1/admin/projects/"+strconv.FormatInt(project.ID, 10)+"/media/"+strconv.FormatInt(mediaID, 10), &body)
+	request.Header.Set("Content-Type", form.FormDataContentType())
+	request.Header.Set("X-CSRF-Token", session.CSRFToken)
+	request.AddCookie(cookies[0])
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("replacement status = %d, want %d: %s", response.Code, http.StatusInternalServerError, response.Body.String())
+	}
+	var savedKey string
+	if err := store.DB.QueryRowContext(t.Context(), `SELECT storage_key FROM project_media WHERE id=?`, mediaID).Scan(&savedKey); err != nil {
+		t.Fatal(err)
+	}
+	savedProject, err := store.GetProject(t.Context(), project.ID, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if savedKey != oldKey || savedProject.CoverImage != project.CoverImage || storage.count() != 0 {
+		t.Fatalf("failed replacement left broken state: key=%q cover=%q stored objects=%d", savedKey, savedProject.CoverImage, storage.count())
+	}
+}
+
 func TestPasswordAndTOTP(t *testing.T) {
 	hash, err := hashPassword("correct-password")
 	if err != nil || !verifyPassword(hash, "correct-password") || verifyPassword(hash, "incorrect-password") {
@@ -155,7 +288,7 @@ func TestLoginRateLimitUsesAddressNotPort(t *testing.T) {
 }
 
 func TestAdminSessionAndPublication(t *testing.T) {
-	_, server := testServer(t)
+	store, server := testServer(t)
 	handler := server.Handler()
 	loginBody := []byte(`{"username":"admin","password":"secure-password-for-tests"}`)
 	login := httptest.NewRecorder()
@@ -213,6 +346,16 @@ func TestAdminSessionAndPublication(t *testing.T) {
 	update := httptest.NewRequest(http.MethodPut, "/api/v1/admin/projects/1", bytes.NewReader(body))
 	update.AddCookie(cookies[0])
 	update.Header.Set("X-CSRF-Token", session.CSRFToken)
+	rejected := httptest.NewRecorder()
+	handler.ServeHTTP(rejected, update)
+	if rejected.Code != http.StatusBadRequest || !bytes.Contains(rejected.Body.Bytes(), []byte("cover image is required before publishing")) {
+		t.Fatalf("publish without cover status = %d, want %d: %s", rejected.Code, http.StatusBadRequest, rejected.Body.String())
+	}
+	project.CoverImage = "/portfolio-api/media/projects/1/cover/cover.png"
+	body, _ = json.Marshal(project)
+	update = httptest.NewRequest(http.MethodPut, "/api/v1/admin/projects/1", bytes.NewReader(body))
+	update.AddCookie(cookies[0])
+	update.Header.Set("X-CSRF-Token", session.CSRFToken)
 	updated := httptest.NewRecorder()
 	handler.ServeHTTP(updated, update)
 	if updated.Code != http.StatusOK {
@@ -225,5 +368,28 @@ func TestAdminSessionAndPublication(t *testing.T) {
 	handler.ServeHTTP(public, httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil))
 	if !bytes.Contains(public.Body.Bytes(), []byte(`"routeSlug":"sample-project"`)) {
 		t.Fatalf("published project missing: %s", public.Body.String())
+	}
+	result, err := store.DB.ExecContext(t.Context(), `INSERT INTO project_media(project_id,media_type,storage_key,original_filename,mime_type,file_size) VALUES(?,?,?,?,?,?)`, 1, "cover", "projects/1/cover/cover.png", "cover.png", "image/png", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaID, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	removeCover := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/projects/1/media/"+strconv.FormatInt(mediaID, 10), nil)
+	removeCover.AddCookie(cookies[0])
+	removeCover.Header.Set("X-CSRF-Token", session.CSRFToken)
+	removeCoverResponse := httptest.NewRecorder()
+	handler.ServeHTTP(removeCoverResponse, removeCover)
+	if removeCoverResponse.Code != http.StatusBadRequest || !bytes.Contains(removeCoverResponse.Body.Bytes(), []byte("published project requires a cover")) {
+		t.Fatalf("published cover deletion status = %d, want %d: %s", removeCoverResponse.Code, http.StatusBadRequest, removeCoverResponse.Body.String())
+	}
+	var remainingMedia int
+	if err := store.DB.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM project_media WHERE id=?`, mediaID).Scan(&remainingMedia); err != nil {
+		t.Fatal(err)
+	}
+	if remainingMedia != 1 {
+		t.Fatalf("published cover metadata removed: count=%d", remainingMedia)
 	}
 }

@@ -698,48 +698,80 @@ func (s *Server) deleteMedia(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, err.Error())
 		return
 	}
+	tx, err := s.store.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		apiError(w, 500, "unable to remove media")
+		return
+	}
+	defer tx.Rollback()
 	var key, mediaType, sourceKey string
-	if err = s.store.DB.QueryRowContext(r.Context(), `SELECT storage_key,media_type,source_key FROM project_media WHERE id=? AND project_id=?`, mediaID, id).Scan(&key, &mediaType, &sourceKey); err != nil {
+	if err = tx.QueryRowContext(r.Context(), `SELECT storage_key,media_type,source_key FROM project_media WHERE id=? AND project_id=?`, mediaID, id).Scan(&key, &mediaType, &sourceKey); err != nil {
 		apiError(w, 404, "media not found")
 		return
 	}
-	if err = s.storage.Delete(r.Context(), key); err != nil {
-		apiError(w, 502, "unable to remove object")
+	project, err := scanProject(tx.QueryRowContext(r.Context(), `SELECT `+projectColumns+` FROM projects WHERE id=? AND deleted_at IS NULL`, id))
+	if err != nil {
+		apiError(w, 404, "project not found")
 		return
+	}
+	url := "/portfolio-api/media/" + key
+	if mediaType == "cover" && project.Status == "published" && project.CoverImage == url {
+		apiError(w, 400, "published project requires a cover; upload a replacement before deleting the current cover")
+		return
+	}
+	referencesChanged := false
+	switch mediaType {
+	case "cover":
+		if project.CoverImage == url {
+			project.CoverImage = ""
+			referencesChanged = true
+		}
+		if project.HeroImage == url {
+			project.HeroImage = ""
+			referencesChanged = true
+		}
+	case "hover":
+		if project.HoverImage == url {
+			project.HoverImage = ""
+			referencesChanged = true
+		}
+	case "gallery":
+		gallery := []string{}
+		for _, image := range project.GalleryImages {
+			if image != url {
+				gallery = append(gallery, image)
+			} else {
+				referencesChanged = true
+			}
+		}
+		project.GalleryImages = gallery
+	}
+	if referencesChanged {
+		if _, err = tx.ExecContext(r.Context(), `UPDATE projects SET cover_image=?,hero_image=?,hover_image=?,gallery_images_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL`, project.CoverImage, project.HeroImage, project.HoverImage, encode(project.GalleryImages), id); err != nil {
+			apiError(w, 500, "unable to unlink media from project")
+			return
+		}
+	}
+	result, err := tx.ExecContext(r.Context(), `DELETE FROM project_media WHERE id=? AND project_id=?`, mediaID, id)
+	if err != nil {
+		apiError(w, 500, "unable to remove media metadata")
+		return
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected == 0 {
+		apiError(w, 404, "media not found")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		apiError(w, 500, "unable to commit media removal")
+		return
+	}
+	cleanupErr := s.storage.Delete(r.Context(), key)
+	if cleanupErr != nil {
+		slog.Warn("media object cleanup failed", "key", key, "error", cleanupErr)
 	}
 	if sourceKey != "" {
 		if err = s.storage.Delete(r.Context(), sourceKey); err != nil {
 			slog.Warn("deck backup cleanup failed", "key", sourceKey, "error", err)
-		}
-	}
-	if _, err = s.store.DB.ExecContext(r.Context(), `DELETE FROM project_media WHERE id=? AND project_id=?`, mediaID, id); err != nil {
-		apiError(w, 500, "unable to remove media metadata")
-		return
-	}
-	project, err := s.store.GetProject(r.Context(), id, false, true)
-	if err == nil {
-		url := "/portfolio-api/media/" + key
-		switch mediaType {
-		case "cover":
-			if project.CoverImage == url {
-				project.CoverImage = ""
-				project.HeroImage = ""
-			}
-		case "hover":
-			if project.HoverImage == url {
-				project.HoverImage = ""
-			}
-		case "gallery":
-			gallery := []string{}
-			for _, image := range project.GalleryImages {
-				if image != url {
-					gallery = append(gallery, image)
-				}
-			}
-			project.GalleryImages = gallery
-		}
-		if mediaType != "deck" {
-			_ = s.store.SaveProject(r.Context(), &project)
 		}
 	}
 	if mediaType == "deck" {
@@ -748,6 +780,10 @@ func (s *Server) deleteMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	session := currentSession(r)
 	s.store.Audit(r.Context(), session.AdminID, "media.delete", "project", strconv.FormatInt(id, 10), clientIP(r))
+	if cleanupErr != nil {
+		apiError(w, 502, "media removed from project but storage cleanup failed")
+		return
+	}
 	w.WriteHeader(204)
 }
 func (s *Server) orderMedia(w http.ResponseWriter, r *http.Request) {

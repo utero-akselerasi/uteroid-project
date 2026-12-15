@@ -402,48 +402,77 @@ func (s *Server) replaceMedia(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 502, "storage unavailable")
 		return
 	}
-	if _, err = s.store.DB.ExecContext(r.Context(), `UPDATE project_media SET storage_key=?,original_filename=?,mime_type=?,file_size=?,width=?,height=?,alt_text=? WHERE id=? AND project_id=?`, newKey, filepath.Base(header.Filename), media.contentType, len(media.data), media.width, media.height, altText, mediaID, id); err != nil {
+	oldURL := "/portfolio-api/media/" + oldKey
+	newURL := "/portfolio-api/media/" + newKey
+	tx, err := s.store.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		_ = s.storage.Delete(r.Context(), newKey)
 		apiError(w, 500, "unable to update media")
 		return
 	}
-	oldURL := "/portfolio-api/media/" + oldKey
-	newURL := "/portfolio-api/media/" + newKey
-	project, err := s.store.GetProject(r.Context(), id, false, true)
-	if err == nil {
-		switch mediaType {
-		case "cover":
-			if project.CoverImage == oldURL {
-				project.CoverImage = newURL
-			}
-			if project.HeroImage == oldURL {
-				project.HeroImage = newURL
-			}
-		case "hover":
-			if project.HoverImage == oldURL {
-				project.HoverImage = newURL
-			}
-		case "gallery":
-			for i, image := range project.GalleryImages {
-				if image == oldURL {
-					project.GalleryImages[i] = newURL
-				}
+	defer tx.Rollback()
+	rollbackReplacement := func(message string) {
+		_ = tx.Rollback()
+		s.cleanupUploadedMedia(r.Context(), id, newKey)
+		apiError(w, 500, message)
+	}
+	project, err := scanProject(tx.QueryRowContext(r.Context(), `SELECT `+projectColumns+` FROM projects WHERE id=? AND deleted_at IS NULL`, id))
+	if err != nil {
+		rollbackReplacement("unable to load project for media replacement")
+		return
+	}
+	result, err := tx.ExecContext(r.Context(), `UPDATE project_media SET storage_key=?,original_filename=?,mime_type=?,file_size=?,width=?,height=?,alt_text=? WHERE id=? AND project_id=?`, newKey, filepath.Base(header.Filename), media.contentType, len(media.data), media.width, media.height, altText, mediaID, id)
+	if err != nil {
+		rollbackReplacement("unable to update media")
+		return
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected == 0 {
+		rollbackReplacement("unable to update media")
+		return
+	}
+	referencesChanged := false
+	switch mediaType {
+	case "cover":
+		if project.CoverImage == oldURL || project.CoverImage == "" {
+			project.CoverImage = newURL
+			referencesChanged = true
+		}
+		if project.HeroImage == oldURL || project.HeroImage == "" {
+			project.HeroImage = newURL
+			referencesChanged = true
+		}
+	case "hover":
+		if project.HoverImage == oldURL {
+			project.HoverImage = newURL
+			referencesChanged = true
+		}
+	case "gallery":
+		for index, image := range project.GalleryImages {
+			if image == oldURL {
+				project.GalleryImages[index] = newURL
+				referencesChanged = true
 			}
 		}
-		if mediaType != "deck" {
-			_ = s.store.SaveProject(r.Context(), &project)
+	}
+	if referencesChanged {
+		if _, err = tx.ExecContext(r.Context(), `UPDATE projects SET cover_image=?,hero_image=?,hover_image=?,gallery_images_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL`, project.CoverImage, project.HeroImage, project.HoverImage, encode(project.GalleryImages), id); err != nil {
+			rollbackReplacement("unable to link media to project")
+			return
 		}
 	}
 	if mediaType == "deck" {
-		// The replacement file is pristine: clear any watermark bookkeeping so
-		// the reconcile pass re-evaluates this page's position in the deck.
-		if _, err = s.store.DB.ExecContext(r.Context(), `UPDATE project_media SET watermark_state=0,source_key='' WHERE id=? AND project_id=?`, mediaID, id); err != nil {
-			apiError(w, 500, "unable to update media")
+		if _, err = tx.ExecContext(r.Context(), `UPDATE project_media SET watermark_state=0,source_key='' WHERE id=? AND project_id=?`, mediaID, id); err != nil {
+			rollbackReplacement("unable to update media")
 			return
 		}
-		if oldSourceKey != "" {
-			if err = s.storage.Delete(r.Context(), oldSourceKey); err != nil {
-				slog.Warn("old deck backup cleanup failed", "key", oldSourceKey, "error", err)
-			}
+	}
+	if err = tx.Commit(); err != nil {
+		apiError(w, 500, "unable to commit media replacement")
+		return
+	}
+	if mediaType == "deck" && oldSourceKey != "" {
+		if err = s.storage.Delete(r.Context(), oldSourceKey); err != nil {
+			slog.Warn("old deck backup cleanup failed", "key", oldSourceKey, "error", err)
 		}
 	}
 	if err = s.storage.Delete(r.Context(), oldKey); err != nil {

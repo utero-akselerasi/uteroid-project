@@ -157,6 +157,10 @@ export default function ProjectsListClient() {
   async function handleToggleStatus(project: AdminProject) {
     if (!project.id) return;
     const nextStatus = project.status === "published" ? "draft" : "published";
+    if (nextStatus === "published" && !project.coverImage?.trim()) {
+      notify.error("Cover wajib ditambahkan sebelum proyek dipublikasikan. Buka Edit, unggah media bertipe Cover, lalu terbitkan.");
+      return;
+    }
     setBusy(true);
     try {
       const full = await api(`admin/projects/${project.id}`);
