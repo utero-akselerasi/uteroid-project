@@ -662,9 +662,22 @@ export default function AdminDashboard() {
       const form = new FormData();
       form.set("file", file);
       form.set("altText", item.altText || project.title);
-      await api(`admin/projects/${project.id}/media/${item.id}`, { method: "PUT", body: form }, session.csrfToken);
-      setMedia(await api(`admin/projects/${project.id}/media`));
-      setEditing(await api(`admin/projects/${project.id}`));
+      const result = await api(`admin/projects/${project.id}/media/${item.id}`, { method: "PUT", body: form }, session.csrfToken);
+      setMedia((current) => current.map((mediaItem) => mediaItem.id === item.id
+        ? { ...mediaItem, url: result.url, filename: file.name, width: result.width, height: result.height }
+        : mediaItem));
+      if (item.mediaType === "cover") {
+        setEditing((current) => {
+          if (!current || current.id !== project.id) return current;
+          return { ...current, coverImage: result.url, heroImage: result.url };
+        });
+      }
+      const [updatedMedia, updatedProject] = await Promise.all([
+        api(`admin/projects/${project.id}/media`),
+        api(`admin/projects/${project.id}`),
+      ]);
+      setMedia(updatedMedia);
+      setEditing(updatedProject);
       await loadProjects();
       setNotice(`File "${item.filename}" diganti.`);
     } catch (caught) {
