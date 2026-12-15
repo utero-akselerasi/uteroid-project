@@ -2125,7 +2125,7 @@ function split(value: string) {
     .filter(Boolean);
 }
 
-function MediaUpload({ type, busy, onUpload }: { type: string; busy: boolean; onUpload: (files: File[]) => void }) {
+function MediaUpload({ type, busy, onUpload, onReplace }: { type: string; busy: boolean; onUpload: (files: File[]) => void; onReplace?: (file: File) => void }) {
   const [dragging, setDragging] = useState(false);
   const multiple = type === "gallery" || type === "deck";
   const details: Record<string, { title: string; description: string }> = {
@@ -2137,7 +2137,9 @@ function MediaUpload({ type, busy, onUpload }: { type: string; busy: boolean; on
   const info = details[type] || { title: type, description: "Unggah gambar JPG, PNG, atau WebP." };
   const send = (files: FileList | null) => {
     if (!files?.length) return;
-    onUpload(Array.from(files).slice(0, multiple ? undefined : 1));
+    const selected = Array.from(files).slice(0, multiple ? undefined : 1);
+    if (type === "cover" && onReplace) onReplace(selected[0]);
+    else onUpload(selected);
   };
   return (
     <label
@@ -2150,7 +2152,7 @@ function MediaUpload({ type, busy, onUpload }: { type: string; busy: boolean; on
       <strong>{info.title}</strong>
       <span className={styles.uploadDescription}>{info.description}</span>
       <span className={styles.uploadHint}>{multiple ? "Bisa pilih beberapa file" : "Pilih satu file"} · JPG, PNG, WebP · maks. 20 MB</span>
-      <span className={styles.uploadAction}>{busy ? "Mengunggah…" : dragging ? "Lepaskan file untuk mulai" : "Pilih file"}</span>
+      <span className={styles.uploadAction}>{busy ? "Mengunggah…" : dragging ? "Lepaskan file untuk mulai" : type === "cover" ? onReplace ? "Ganti cover" : "Pilih cover" : "Pilih file"}</span>
       <input
         className={styles.uploadInput}
         type="file"
@@ -2236,6 +2238,9 @@ export function ProjectEditor({
 
   const details = project.details || {};
   const mediaTypes = Array.from(new Set(media.map((item) => item.mediaType)));
+  const coverMedia = media.find((item) => item.mediaType === "cover" && item.url === project.coverImage);
+  const coverPreview = coverMedia?.url || project.coverImage;
+  const deckCount = media.filter((item) => item.mediaType === "deck").length;
   const video = project.video || { type: "youtube", src: "", poster: "" };
   const [activeSection, setActiveSection] = useState("project-info");
 
@@ -2500,53 +2505,86 @@ export function ProjectEditor({
       </section>
       <section id="project-media" className={styles.section + " " + styles.editorSection + " " + styles.mediaManager}>
         <div className={styles.mediaSectionHead}>
-          <div><div className={styles.eyebrow}>05 / Aset</div><h3>Media proyek</h3><p>Cover muncul di kartu portofolio. Galeri dan slide melengkapi halaman studi kasus.</p></div>
-          {media.length > 0 && <span className={styles.mediaCount}>{media.length} file tersimpan</span>}
+          <div><div className={styles.eyebrow}>05 / Aset</div><h3>Media proyek</h3><p>Atur gambar utama, materi pendukung, dan slide studi kasus di satu tempat.</p></div>
+          <span className={styles.mediaCount}>{media.length} aset tersimpan</span>
         </div>
         {!project.id ? <div className={styles.mediaEmpty}>Simpan proyek dahulu sebelum menambahkan gambar.</div> : <>
           <div className={styles.mediaUploadGroup}>
-            <div className={styles.mediaGroupHeading}><div><strong>Gambar proyek</strong><span>Cover untuk kartu, hover untuk efek, galeri untuk dokumentasi.</span></div></div>
-            <div className={styles.mediaGrid}>{["cover", "hover", "gallery"].map((type) => <MediaUpload key={type} type={type} busy={busy} onUpload={(files) => onUpload(project, type, files)} />)}</div>
-          </div>
-          <div className={styles.deckPanel}>
-            <div className={styles.mediaGroupHeading}><div><strong>Slide studi kasus</strong><span>Tambahkan halaman baru, atau ganti seluruh urutan deck secara terpisah.</span></div></div>
-            <div className={styles.deckControls}>
-              <MediaUpload type="deck" busy={busy} onUpload={(files) => onUpload(project, "deck", files)} />
-              <div className={styles.deckActions}>
-                <label className={styles.deckReplace} aria-disabled={busy}>
-                  <span>{busy ? "Memproses…" : "Ganti seluruh slide"}</span><small>Menghapus urutan deck lama dan menggantinya dengan file pilihan.</small>
-                  <input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} className={styles.uploadInput} onChange={(event) => { const files = Array.from(event.target.files || []); if (files.length) onReplaceDeck(project, files); event.target.value = ""; }} />
-                </label>
-                <label className={styles.deckPdf} aria-disabled={busy}>
-                  <span>{busy ? "Memproses…" : "Render dari PDF"}</span><small>Mengganti deck lama dengan halaman PDF yang dirender.</small>
-                  <input type="file" accept="application/pdf" disabled={busy} className={styles.uploadInput} onChange={(event) => { const file = event.target.files?.[0]; if (file) onUploadDeckPdf(project, file); event.target.value = ""; }} />
-                </label>
+            <div className={styles.mediaGroupHeading}><div><strong>Mulai dari cover</strong><span>Cover tampil sebagai gambar utama pada kartu portofolio dan halaman proyek.</span></div></div>
+            <div className={styles.mediaCoverPanel}>
+              <div className={styles.mediaCoverPreview}>
+                {coverPreview ? <img src={coverPreview} alt={coverMedia?.altText || project.title || "Cover proyek"} width={640} height={420} /> : <div className={styles.mediaCoverPlaceholder}><strong>Belum ada cover</strong><span>Tambahkan gambar utama agar proyek tampil lengkap.</span></div>}
+                <span className={styles.mediaCoverBadge}>{coverPreview ? "Cover utama" : "Belum diatur"}</span>
+              </div>
+              <div className={styles.mediaCoverAction}>
+                <MediaUpload
+                  type="cover"
+                  busy={busy}
+                  onUpload={(files) => onUpload(project, "cover", files)}
+                  onReplace={coverMedia ? (file) => onReplaceMedia(project, coverMedia, file) : undefined}
+                />
+                <p>{coverMedia ? "JPG, PNG, atau WebP · maksimal 20 MB. Cover aktif akan diperbarui." : "JPG, PNG, atau WebP · maksimal 20 MB. Cover baru langsung menjadi gambar utama."}</p>
               </div>
             </div>
           </div>
-          {project.coverImage && typeof project.coverImage === "string" && project.coverImage.startsWith("/projects/") && <button className={styles.secondary} disabled={busy} onClick={() => onMigrate(project)}>Pindahkan media lama ke S3</button>}
-          <div className={styles.mediaInventoryHead}><div><h4>File tersimpan</h4><p>Pratinjau gambar, perbarui alt text, atau atur urutan tampil.</p></div><span>{media.length} aset</span></div>
-          {!media.length ? <div className={styles.mediaEmpty}>Belum ada media tersimpan. Mulai dengan mengunggah cover, hover, galeri, atau slide.</div> : <div className={styles.mediaInventory}>
-            {mediaTypes.map((type) => {
-              const group = media.filter((item) => item.mediaType === type);
-              const typeLabel = ({ cover: "Cover", hover: "Hover", gallery: "Galeri", deck: "Slide deck" } as Record<string, string>)[type] || type;
-              return <section key={type} className={styles.mediaGroup} aria-label={typeLabel}>
-                <header><h5>{typeLabel}</h5><span>{group.length} file</span></header>
-                <div className={styles.mediaAssetGrid}>{group.map((item, index) => (
-                  <article key={item.id} className={styles.mediaAsset}>
-                    <a className={styles.mediaPreview} href={item.url} target="_blank" rel="noreferrer" aria-label={"Buka pratinjau " + item.filename}><img src={item.url} alt="" width={96} height={80} loading="lazy" /></a>
-                    <div className={styles.mediaAssetDetails}><strong title={item.filename}>{item.filename}</strong><span className={styles.mediaAssetMeta}>Urutan {item.sortOrder + 1}</span><label className={styles.altLabel}>Teks alternatif<MediaAltInput key={item.id} item={item} disabled={busy} onSave={(altText) => onSaveAlt(project, item, altText)} /></label></div>
-                    <div className={styles.mediaAssetActions}>
-                      <button type="button" aria-label={"Naikkan " + item.filename} title="Naikkan urutan" disabled={busy || index === 0} onClick={() => onMoveMedia(project, item, -1)}>↑</button>
-                      <button type="button" aria-label={"Turunkan " + item.filename} title="Turunkan urutan" disabled={busy || index === group.length - 1} onClick={() => onMoveMedia(project, item, 1)}>↓</button>
-                      <label className={styles.assetReplace} aria-disabled={busy}>Ganti<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} className={styles.uploadInput} onChange={(event) => { const file = event.target.files?.[0]; if (file) onReplaceMedia(project, item, file); event.target.value = ""; }} /></label>
-                      <button type="button" className={styles.assetDelete} disabled={busy} onClick={() => onDeleteMedia(project, item)}>Hapus</button>
-                    </div>
-                  </article>
-                ))}</div>
-              </section>;
-            })}
-          </div>}
+          <div className={styles.mediaUploadGroup}>
+            <div className={styles.mediaGroupHeading}><div><strong>Gambar pendukung</strong><span>Hover image untuk efek interaksi; galeri untuk dokumentasi tambahan.</span></div></div>
+            <div className={styles.mediaSecondaryGrid}>
+              {["hover", "gallery"].map((type) => <MediaUpload key={type} type={type} busy={busy} onUpload={(files) => onUpload(project, type, files)} />)}
+            </div>
+          </div>
+          <details className={styles.deckPanel}>
+            <summary className={styles.mediaDisclosureSummary}>
+              <span><strong>Slide studi kasus</strong><small>Tambahkan gambar atau buat slide dari PDF.</small></span>
+              <span className={styles.mediaDisclosureCount}>{deckCount} slide</span>
+            </summary>
+            <div className={styles.deckBody}>
+              <p>Tambahkan slide di akhir urutan, atau ganti seluruh deck. Mengganti deck akan menghapus susunan slide lama.</p>
+              <div className={styles.deckControls}>
+                <MediaUpload type="deck" busy={busy} onUpload={(files) => onUpload(project, "deck", files)} />
+                <div className={styles.deckActions}>
+                  <label className={styles.deckReplace} aria-disabled={busy}>
+                    <span>{busy ? "Memproses…" : "Ganti seluruh slide"}</span><small>Menghapus urutan deck lama dan menggantinya dengan file pilihan.</small>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} className={styles.uploadInput} onChange={(event) => { const files = Array.from(event.target.files || []); if (files.length) onReplaceDeck(project, files); event.target.value = ""; }} />
+                  </label>
+                  <label className={styles.deckPdf} aria-disabled={busy}>
+                    <span>{busy ? "Memproses…" : "Render dari PDF"}</span><small>Mengganti deck lama dengan halaman PDF yang dirender.</small>
+                    <input type="file" accept="application/pdf" disabled={busy} className={styles.uploadInput} onChange={(event) => { const file = event.target.files?.[0]; if (file) onUploadDeckPdf(project, file); event.target.value = ""; }} />
+                  </label>
+                </div>
+              </div>
+            </div>
+          </details>
+          <details className={styles.mediaLibrary}>
+            <summary className={styles.mediaDisclosureSummary}>
+              <span><strong>Kelola semua file</strong><small>Pratinjau, edit alt text, urutkan, ganti, atau hapus aset.</small></span>
+              <span className={styles.mediaDisclosureCount}>{media.length} aset</span>
+            </summary>
+            <div className={styles.mediaLibraryContent}>
+              {project.coverImage && typeof project.coverImage === "string" && project.coverImage.startsWith("/projects/") && <button className={styles.secondary} disabled={busy} onClick={() => onMigrate(project)}>Pindahkan media lama ke S3</button>}
+              {!media.length ? <div className={styles.mediaEmpty}>Belum ada file tersimpan. Unggah cover atau gambar pendukung terlebih dahulu.</div> : <div className={styles.mediaInventory}>
+                {mediaTypes.map((type) => {
+                  const group = media.filter((item) => item.mediaType === type);
+                  const typeLabel = ({ cover: "Cover", hover: "Hover", gallery: "Galeri", deck: "Slide deck" } as Record<string, string>)[type] || type;
+                  return <section key={type} className={styles.mediaGroup} aria-label={typeLabel}>
+                    <header><h5>{typeLabel}</h5><span>{group.length} file</span></header>
+                    <div className={styles.mediaAssetGrid}>{group.map((item, index) => (
+                      <article key={item.id} className={styles.mediaAsset}>
+                        <a className={styles.mediaPreview} href={item.url} target="_blank" rel="noreferrer" aria-label={"Buka pratinjau " + item.filename}><img src={item.url} alt="" width={96} height={80} loading="lazy" /></a>
+                        <div className={styles.mediaAssetDetails}><strong title={item.filename}>{item.filename}</strong><span className={styles.mediaAssetMeta}>Urutan {item.sortOrder + 1}</span><label className={styles.altLabel}>Teks alternatif<MediaAltInput key={item.id} item={item} disabled={busy} onSave={(altText) => onSaveAlt(project, item, altText)} /></label></div>
+                        <div className={styles.mediaAssetActions}>
+                          <button type="button" aria-label={"Naikkan " + item.filename} title="Naikkan urutan" disabled={busy || index === 0} onClick={() => onMoveMedia(project, item, -1)}>↑</button>
+                          <button type="button" aria-label={"Turunkan " + item.filename} title="Turunkan urutan" disabled={busy || index === group.length - 1} onClick={() => onMoveMedia(project, item, 1)}>↓</button>
+                          <label className={styles.assetReplace} aria-disabled={busy}>Ganti<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} className={styles.uploadInput} onChange={(event) => { const file = event.target.files?.[0]; if (file) onReplaceMedia(project, item, file); event.target.value = ""; }} /></label>
+                          <button type="button" className={styles.assetDelete} disabled={busy} onClick={() => onDeleteMedia(project, item)}>Hapus</button>
+                        </div>
+                      </article>
+                    ))}</div>
+                  </section>;
+                })}
+              </div>}
+            </div>
+          </details>
         </>}
       </section>
       <div className={styles.footerActions}>
