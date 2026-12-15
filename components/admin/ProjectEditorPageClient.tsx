@@ -172,12 +172,19 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
 
   async function moveMedia(p: AdminProject, item: MediaItem, direction: -1 | 1) {
     if (!p.id) return;
-    const sameType = media.filter((m) => m.mediaType === item.mediaType);
-    const idx = sameType.findIndex((m) => m.id === item.id);
-    const swapIdx = idx + direction;
-    if (idx < 0 || swapIdx < 0 || swapIdx >= sameType.length) return;
-    const reordered = [...sameType];
-    [reordered[idx], reordered[swapIdx]] = [reordered[swapIdx], reordered[idx]];
+    const sameType = media.filter((m) => m.mediaType === item.mediaType).sort((first, second) => first.sortOrder - second.sortOrder);
+    const index = sameType.findIndex((m) => m.id === item.id);
+    if (index < 0) return;
+    await reorderMedia(p, item, index + direction);
+  }
+
+  async function reorderMedia(p: AdminProject, item: MediaItem, targetIndex: number) {
+    if (!p.id) return;
+    const reordered = media.filter((m) => m.mediaType === item.mediaType).sort((first, second) => first.sortOrder - second.sortOrder);
+    const sourceIndex = reordered.findIndex((m) => m.id === item.id);
+    if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= reordered.length || targetIndex === sourceIndex) return;
+    const [moved] = reordered.splice(sourceIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
     setBusy(true);
     try {
       await api(
@@ -295,6 +302,7 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
             onDelete={deleteProject}
             onDeleteMedia={deleteMedia}
             onMoveMedia={moveMedia}
+            onReorderMedia={reorderMedia}
             onUpload={uploadMedia}
             onMigrate={migrateMedia}
             onReplaceMedia={replaceMedia}
