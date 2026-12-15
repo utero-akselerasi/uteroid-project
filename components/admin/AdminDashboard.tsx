@@ -2561,7 +2561,7 @@ export function ProjectEditor({
               onChange={(e) => set("details", { ...details, scope: split(e.target.value) })}
             />
           </Field>
-          <Field label="Priority (makin tinggi, makin awal)">
+          <Field label="Priority (makin tinggi, makin awal)" className={styles.wide}>
             <input
               type="number"
               value={project.priority || 0}
