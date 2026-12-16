@@ -306,7 +306,7 @@ func TestAdminSessionAndPublication(t *testing.T) {
 	if len(cookies) != 1 || !cookies[0].HttpOnly {
 		t.Fatal("missing secure session cookie")
 	}
-	project := Project{Slug: "sample", RouteSlug: "sample-project", Title: "Sample", Client: "Test client", Status: "draft", Industry: "services", Disciplines: []string{"identity"}, GridCoverPosition: "top", Priority: 999, Tags: []string{"identity", "print"}, Details: ProjectDetails{Challenge: "Before", Solution: "After"}, Video: &ProjectVideo{Type: "youtube", Src: "https://youtube.com/shorts/example", AspectRatio: "9 / 16"}}
+	project := Project{Slug: "sample", RouteSlug: "sample-project", Title: "Sample", Client: "Test client", Status: "draft", Industry: "services", Disciplines: []string{"identity"}, GridCoverPosition: "top", Priority: 999, Tags: []string{"identity", "print"}, Gallery: []string{"/legacy/gallery.png"}, Details: ProjectDetails{Challenge: "Before", Solution: "After"}, Video: &ProjectVideo{Type: "youtube", Src: "https://youtube.com/shorts/example", AspectRatio: "9 / 16"}}
 	body, _ := json.Marshal(project)
 	withoutCSRF := httptest.NewRequest(http.MethodPost, "/api/v1/admin/projects", bytes.NewReader(body))
 	withoutCSRF.AddCookie(cookies[0])
@@ -332,6 +332,10 @@ func TestAdminSessionAndPublication(t *testing.T) {
 	}
 	if !bytes.Contains(created.Body.Bytes(), []byte(`"gridCoverPosition":"top"`)) || !bytes.Contains(created.Body.Bytes(), []byte(`"priority":999`)) || !bytes.Contains(created.Body.Bytes(), []byte(`"homepageVisible":true`)) || !bytes.Contains(created.Body.Bytes(), []byte(`"aspectRatio":"9 / 16"`)) {
 		t.Fatalf("submitted fields not preserved: %s", created.Body.String())
+	}
+	savedProject, err := store.GetProject(t.Context(), 1, false, true)
+	if err != nil || len(savedProject.GalleryImages) != 1 || savedProject.GalleryImages[0] != "/legacy/gallery.png" {
+		t.Fatalf("legacy gallery alias not saved: %#v, error: %v", savedProject.GalleryImages, err)
 	}
 	public := httptest.NewRecorder()
 	handler.ServeHTTP(public, httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil))

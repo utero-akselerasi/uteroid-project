@@ -34,6 +34,7 @@ type Project struct {
 	GridCoverPosition string         `json:"gridCoverPosition,omitempty"`
 	HoverImage        string         `json:"hoverImage,omitempty"`
 	GalleryImages     []string       `json:"galleryImages,omitempty"`
+	Gallery           []string       `json:"gallery,omitempty"`
 	Video             *ProjectVideo  `json:"video,omitempty"`
 	Featured          bool           `json:"featured"`
 	HomepageVisible   *bool          `json:"homepageVisible,omitempty"`

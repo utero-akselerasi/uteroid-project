@@ -328,6 +328,9 @@ func (s *Store) validateProjectCover(ctx context.Context, p *Project) error {
 }
 
 func (s *Store) SaveProject(ctx context.Context, p *Project) error {
+	if p.GalleryImages == nil && p.Gallery != nil {
+		p.GalleryImages = p.Gallery
+	}
 	if err := validateProject(p); err != nil {
 		return err
 	}

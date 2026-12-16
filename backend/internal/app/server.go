@@ -108,7 +108,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		apiError(w, 400, "invalid request body")
+		apiError(w, 400, "invalid request body: "+err.Error())
 		return false
 	}
 	return true
