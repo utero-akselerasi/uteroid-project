@@ -132,11 +132,19 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
     if (!p.id || files.length === 0) return;
     setBusy(true);
     try {
+      let uploadedCoverUrl = "";
       for (const file of files) {
         const form = new FormData();
         form.set("mediaType", type);
         form.set("file", file);
-        await api(`admin/projects/${p.id}/media`, { method: "POST", body: form }, csrfToken);
+        const uploaded = await api(`admin/projects/${p.id}/media`, { method: "POST", body: form }, csrfToken);
+        if (type === "cover" && typeof uploaded?.url === "string") uploadedCoverUrl = uploaded.url;
+      }
+      if (uploadedCoverUrl) {
+        setProject((current) => {
+          if (!current || current.id !== p.id) return current;
+          return { ...current, coverImage: uploadedCoverUrl, heroImage: uploadedCoverUrl };
+        });
       }
       await reloadMedia(p.id);
       void triggerSiteRevalidate(["/", "/work", `/work/${p.routeSlug}`]);
@@ -227,7 +235,13 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
     try {
       const form = new FormData();
       form.set("file", file);
-      await api(`admin/projects/${p.id}/media/${item.id}`, { method: "PUT", body: form }, csrfToken);
+      const replaced = await api(`admin/projects/${p.id}/media/${item.id}`, { method: "PUT", body: form }, csrfToken);
+      if (item.mediaType === "cover" && typeof replaced?.url === "string") {
+        setProject((current) => {
+          if (!current || current.id !== p.id) return current;
+          return { ...current, coverImage: replaced.url, heroImage: replaced.url };
+        });
+      }
       await reloadMedia(p.id);
       notify.success("File media berhasil diganti.");
     } catch (err) {
