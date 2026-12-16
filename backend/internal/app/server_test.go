@@ -109,6 +109,75 @@ func TestAdminProjectListIncludesMediaCount(t *testing.T) {
 	}
 }
 
+func TestOrderMediaRejectsStaleOrMixedListsAndReordersCompleteType(t *testing.T) {
+	store, server := testServer(t)
+	project := Project{Slug: "media-order-test", RouteSlug: "media-order-test", Title: "Media Order", Client: "Test", Status: "draft"}
+	if err := store.SaveProject(t.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	insertMedia := func(mediaType, filename string) int64 {
+		t.Helper()
+		result, err := store.DB.ExecContext(t.Context(), `INSERT INTO project_media(project_id,media_type,storage_key,original_filename,mime_type,file_size) VALUES(?,?,?,?,?,?)`, project.ID, mediaType, mediaType+"/"+filename, filename, "image/png", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := result.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	firstID := insertMedia("gallery", "first.png")
+	secondID := insertMedia("gallery", "second.png")
+	deckID := insertMedia("deck", "slide.png")
+
+	login := httptest.NewRecorder()
+	server.Handler().ServeHTTP(login, httptest.NewRequest(http.MethodPost, "/api/v1/admin/auth/login", bytes.NewBufferString(`{"username":"admin","password":"secure-password-for-tests"}`)))
+	if login.Code != http.StatusOK {
+		t.Fatalf("login status: %d %s", login.Code, login.Body.String())
+	}
+	var session struct {
+		CSRFToken string `json:"csrfToken"`
+	}
+	if err := json.Unmarshal(login.Body.Bytes(), &session); err != nil {
+		t.Fatal(err)
+	}
+	cookie := login.Result().Cookies()[0]
+	sendOrder := func(ids ...int64) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(map[string][]int64{"ids": ids})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPut, "/api/v1/admin/projects/"+strconv.FormatInt(project.ID, 10)+"/media/order", bytes.NewReader(body))
+		request.Header.Set("X-CSRF-Token", session.CSRFToken)
+		request.AddCookie(cookie)
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, request)
+		return response
+	}
+
+	if response := sendOrder(firstID); response.Code != http.StatusConflict {
+		t.Fatalf("stale order status = %d, want %d: %s", response.Code, http.StatusConflict, response.Body.String())
+	}
+	if response := sendOrder(firstID, deckID); response.Code != http.StatusBadRequest {
+		t.Fatalf("mixed order status = %d, want %d: %s", response.Code, http.StatusBadRequest, response.Body.String())
+	}
+	if response := sendOrder(secondID, firstID); response.Code != http.StatusOK {
+		t.Fatalf("valid order status = %d, want %d: %s", response.Code, http.StatusOK, response.Body.String())
+	}
+	var firstOrder, secondOrder int
+	if err := store.DB.QueryRowContext(t.Context(), `SELECT sort_order FROM project_media WHERE id=?`, firstID).Scan(&firstOrder); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB.QueryRowContext(t.Context(), `SELECT sort_order FROM project_media WHERE id=?`, secondID).Scan(&secondOrder); err != nil {
+		t.Fatal(err)
+	}
+	if firstOrder != 1 || secondOrder != 0 {
+		t.Fatalf("saved sort order = (%d, %d), want (1, 0)", firstOrder, secondOrder)
+	}
+}
+
 func TestCoverUploadReturnsErrorAndCleansUpWhenProjectLinkFails(t *testing.T) {
 	store, _ := testServer(t)
 	storage := newFakeObjectStore()

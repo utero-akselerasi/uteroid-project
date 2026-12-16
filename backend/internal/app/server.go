@@ -802,12 +802,48 @@ func (s *Server) orderMedia(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "too many items")
 		return
 	}
+	if len(input.IDs) == 0 {
+		apiError(w, 400, "media order cannot be empty")
+		return
+	}
 	tx, err := s.store.DB.BeginTx(r.Context(), nil)
 	if err != nil {
 		apiError(w, 500, "unable to reorder")
 		return
 	}
 	defer tx.Rollback()
+	seen := make(map[int64]struct{}, len(input.IDs))
+	mediaType := ""
+	for _, mediaID := range input.IDs {
+		if _, exists := seen[mediaID]; exists {
+			apiError(w, 400, "media order contains duplicate ids")
+			return
+		}
+		seen[mediaID] = struct{}{}
+		var currentType string
+		if err = tx.QueryRowContext(r.Context(), `SELECT media_type FROM project_media WHERE id=? AND project_id=?`, mediaID, id).Scan(&currentType); errors.Is(err, sql.ErrNoRows) {
+			apiError(w, 409, "media list changed; reload and try again")
+			return
+		} else if err != nil {
+			apiError(w, 500, "unable to validate media order")
+			return
+		}
+		if mediaType == "" {
+			mediaType = currentType
+		} else if mediaType != currentType {
+			apiError(w, 400, "media order must contain one media type")
+			return
+		}
+	}
+	var mediaCount int
+	if err = tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM project_media WHERE project_id=? AND media_type=?`, id, mediaType).Scan(&mediaCount); err != nil {
+		apiError(w, 500, "unable to validate media order")
+		return
+	}
+	if mediaCount != len(input.IDs) {
+		apiError(w, 409, "media list changed; reload and try again")
+		return
+	}
 	for index, mediaID := range input.IDs {
 		result, execErr := tx.ExecContext(r.Context(), `UPDATE project_media SET sort_order=? WHERE id=? AND project_id=?`, index, mediaID, id)
 		if execErr != nil {
@@ -816,7 +852,7 @@ func (s *Server) orderMedia(w http.ResponseWriter, r *http.Request) {
 		}
 		affected, _ := result.RowsAffected()
 		if affected == 0 {
-			apiError(w, 400, "invalid media id")
+			apiError(w, 409, "media list changed; reload and try again")
 			return
 		}
 	}

@@ -606,6 +606,10 @@ export default function AdminDashboard() {
 
   async function deleteMedia(project: AdminProject, item: MediaItem) {
     if (!session || !project.id) return;
+    if (project.status === "published" && item.mediaType === "cover" && item.url === project.coverImage) {
+      setError("Cover aktif proyek tayang tidak bisa dihapus. Unggah cover pengganti dulu, lalu hapus cover lama.");
+      return;
+    }
     requestConfirm({
       title: "Hapus File Media",
       message: `Apakah Anda yakin ingin menghapus file "${item.filename}" (${item.mediaType})? Tindakan ini tidak dapat dibatalkan.`,
@@ -620,17 +624,16 @@ export default function AdminDashboard() {
           await loadProjects();
           setNotice(`File "${item.filename}" berhasil dihapus.`);
         } catch (caught) {
+          try {
+            setMedia(await api(`admin/projects/${project.id}/media`));
+            await loadProjects();
+          } catch {
+            // Keep the original delete error visible when refresh also fails.
+          }
           setError(caught instanceof Error ? caught.message : "Gagal menghapus media");
         }
       },
     });
-  }
-
-  async function moveMedia(project: AdminProject, item: MediaItem, direction: -1 | 1) {
-    const same = media.filter((value) => value.mediaType === item.mediaType).sort((first, second) => first.sortOrder - second.sortOrder);
-    const index = same.findIndex((value) => value.id === item.id);
-    if (index < 0) return;
-    await reorderMedia(project, item, index + direction);
   }
 
   async function reorderMedia(project: AdminProject, item: MediaItem, targetIndex: number) {
@@ -640,13 +643,30 @@ export default function AdminDashboard() {
     if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= same.length || targetIndex === sourceIndex) return;
     const [moved] = same.splice(sourceIndex, 1);
     same.splice(targetIndex, 0, moved);
+    const saveOrder = (items: MediaItem[]) => api(`admin/projects/${project.id}/media/order`, { method: "PUT", body: JSON.stringify({ ids: items.map((value) => value.id) }) }, session.csrfToken);
     setBusy(true);
     setError("");
     try {
-      await api(`admin/projects/${project.id}/media/order`, { method: "PUT", body: JSON.stringify({ ids: same.map((value) => value.id) }) }, session.csrfToken);
+      try {
+        await saveOrder(same);
+      } catch (caught) {
+        if (!(caught instanceof Error) || (caught as Error & { status?: number }).status !== 409) throw caught;
+        const latest: MediaItem[] = await api(`admin/projects/${project.id}/media`);
+        const fresh = latest.filter((value) => value.mediaType === item.mediaType).sort((first, second) => first.sortOrder - second.sortOrder);
+        const freshSourceIndex = fresh.findIndex((value) => value.id === item.id);
+        if (freshSourceIndex < 0) throw caught;
+        const [freshMoved] = fresh.splice(freshSourceIndex, 1);
+        fresh.splice(Math.min(targetIndex, fresh.length), 0, freshMoved);
+        if (fresh.length > 1) await saveOrder(fresh);
+      }
       setMedia(await api(`admin/projects/${project.id}/media`));
       setNotice("Urutan media diperbarui.");
     } catch (caught) {
+      try {
+        setMedia(await api(`admin/projects/${project.id}/media`));
+      } catch {
+        // Keep the original reorder error visible when refresh also fails.
+      }
       setError(caught instanceof Error ? caught.message : "Gagal mengubah urutan media");
     } finally {
       setBusy(false);
@@ -960,7 +980,6 @@ export default function AdminDashboard() {
                 onSave={saveProject}
                 onDelete={removeProject}
                 onDeleteMedia={deleteMedia}
-                onMoveMedia={moveMedia}
                 onReorderMedia={reorderMedia}
                 onUpload={upload}
                 onMigrate={migrateMedia}
@@ -2272,6 +2291,41 @@ function parseCoverPosition(value?: string) {
   return { x: resolve(parts[0]), y: resolve(parts[1]) };
 }
 
+function MediaActionMenu({
+  label,
+  disabled,
+  firstDisabled,
+  lastDisabled,
+  onFirst,
+  onLast,
+  onDelete,
+}: {
+  label: string;
+  disabled: boolean;
+  firstDisabled: boolean;
+  lastDisabled: boolean;
+  onFirst: () => void;
+  onLast: () => void;
+  onDelete: () => void;
+}) {
+  const run = (event: React.MouseEvent<HTMLButtonElement>, action: () => void) => {
+    const menu = event.currentTarget.closest("details");
+    if (menu instanceof HTMLDetailsElement) menu.open = false;
+    action();
+  };
+
+  return (
+    <details className={styles.mediaActionMenu} data-media-actions>
+      <summary aria-label={`Aksi ${label}`}>Aksi</summary>
+      <div>
+        <button type="button" disabled={disabled || firstDisabled} onClick={(event) => run(event, onFirst)}>Pindah ke awal</button>
+        <button type="button" disabled={disabled || lastDisabled} onClick={(event) => run(event, onLast)}>Pindah ke akhir</button>
+        <button type="button" className={styles.assetDelete} disabled={disabled} onClick={(event) => run(event, onDelete)}>Hapus</button>
+      </div>
+    </details>
+  );
+}
+
 export function ProjectEditor({
   project,
   media,
@@ -2280,7 +2334,6 @@ export function ProjectEditor({
   onSave,
   onDelete,
   onDeleteMedia,
-  onMoveMedia,
   onReorderMedia,
   onUpload,
   onMigrate,
@@ -2297,7 +2350,6 @@ export function ProjectEditor({
   onSave: (p: AdminProject) => void;
   onDelete: (p: AdminProject) => void;
   onDeleteMedia: (p: AdminProject, item: MediaItem) => void;
-  onMoveMedia: (p: AdminProject, item: MediaItem, direction: -1 | 1) => void;
   onReorderMedia: (p: AdminProject, item: MediaItem, targetIndex: number) => void;
   onUpload: (p: AdminProject, type: string, files: File[]) => void;
   onMigrate: (p: AdminProject) => void;
@@ -2343,7 +2395,39 @@ export function ProjectEditor({
   const coverPosition = parseCoverPosition(project.gridCoverPosition);
   const video = project.video || { type: "youtube", src: "", poster: "" };
   const [activeSection, setActiveSection] = useState("project-info");
-  const [draggingSlide, setDraggingSlide] = useState<number | null>(null);
+  const [draggingMediaId, setDraggingMediaId] = useState<number | null>(null);
+
+  const updateCoverFocus = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!coverPreview || busy) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = Math.round(Math.max(0, Math.min(100, ((event.clientX - bounds.left) / bounds.width) * 100)));
+    const y = Math.round(Math.max(0, Math.min(100, ((event.clientY - bounds.top) / bounds.height) * 100)));
+    set("gridCoverPosition", `${x}% ${y}%`);
+  };
+
+  const openMediaActions = (event: React.MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    const menu = event.currentTarget.querySelector<HTMLDetailsElement>("[data-media-actions]");
+    if (menu) menu.open = true;
+  };
+
+  const startMediaDrag = (event: React.DragEvent<HTMLElement>, item: MediaItem) => {
+    if (busy || (event.target as HTMLElement).closest("button,input,label,summary")) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(item.id));
+    setDraggingMediaId(item.id);
+  };
+
+  const dropMedia = (event: React.DragEvent<HTMLElement>, type: string, targetIndex: number) => {
+    event.preventDefault();
+    const sourceId = Number(event.dataTransfer.getData("text/plain")) || draggingMediaId;
+    const source = media.find((item) => item.id === sourceId && item.mediaType === type);
+    if (source) onReorderMedia(project, source, targetIndex);
+    setDraggingMediaId(null);
+  };
 
   useEffect(() => {
     const sections = ["project-info", "project-video", "project-settings", "project-case", "project-media"]
@@ -2610,8 +2694,15 @@ export function ProjectEditor({
           <div className={styles.mediaUploadGroup}>
             <div className={styles.mediaGroupHeading}><div><strong>Mulai dari cover</strong><span>Cover tampil sebagai gambar utama pada kartu portofolio dan halaman proyek.</span></div></div>
             <div className={styles.mediaCoverPanel}>
-              <div className={styles.mediaCoverPreview}>
-                {coverPreview ? <img src={coverPreview} alt={coverMedia?.altText || project.title || "Cover proyek"} width={640} height={360} style={{ objectPosition: project.gridCoverPosition || "center" }} /> : <div className={styles.mediaCoverPlaceholder}><strong>Belum ada cover</strong><span>Tambahkan gambar utama agar proyek tampil lengkap.</span></div>}
+              <div
+                className={styles.mediaCoverPreview}
+                onPointerDown={(event) => { if (coverPreview && !busy) { event.currentTarget.setPointerCapture(event.pointerId); updateCoverFocus(event); } }}
+                onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) updateCoverFocus(event); }}
+                aria-label="Pratinjau cover 16:9. Klik atau geser untuk memilih titik fokus."
+                role="group"
+              >
+                {coverPreview ? <img src={coverPreview} alt={coverMedia?.altText || project.title || "Cover proyek"} width={640} height={360} draggable={false} style={{ objectPosition: project.gridCoverPosition || "center" }} /> : <div className={styles.mediaCoverPlaceholder}><strong>Belum ada cover</strong><span>Tambahkan gambar utama agar proyek tampil lengkap.</span></div>}
+                {coverPreview && <span className={styles.coverFocusMarker} style={{ left: `${coverPosition.x}%`, top: `${coverPosition.y}%` }} aria-hidden="true" />}
                 <span className={styles.mediaCoverBadge}>{coverPreview ? "Pratinjau cover 16:9" : "Belum diatur 16:9"}</span>
               </div>
               <div className={styles.mediaCoverAction}>
@@ -2622,11 +2713,11 @@ export function ProjectEditor({
                   onReplace={coverMedia ? (file) => onReplaceMedia(project, coverMedia, file) : undefined}
                 />
                 <div className={styles.coverFitControls}>
-                  <div className={styles.coverFitHeading}><strong>Sesuaikan potongan</strong><span>Rekomendasi rasio 16:9 · 1600 x 900 px</span></div>
+                  <div className={styles.coverFitHeading}><strong>Atur titik fokus</strong><span>Klik atau geser pada pratinjau 16:9 untuk melihat potongan secara langsung.</span></div>
                   {coverMedia?.width && coverMedia.height ? <p>Ukuran file: {coverMedia.width} x {coverMedia.height} px</p> : null}
                   <label>Fokus horizontal <output>{coverPosition.x}%</output><input type="range" min="0" max="100" step="1" value={coverPosition.x} disabled={busy || !coverPreview} onChange={(event) => set("gridCoverPosition", `${event.target.value}% ${coverPosition.y}%`)} /></label>
                   <label>Fokus vertikal <output>{coverPosition.y}%</output><input type="range" min="0" max="100" step="1" value={coverPosition.y} disabled={busy || !coverPreview} onChange={(event) => set("gridCoverPosition", `${coverPosition.x}% ${event.target.value}%`)} /></label>
-                  <p>Geser fokus untuk memilih bagian gambar yang terlihat. Simpan proyek untuk menerapkan perubahan.</p>
+                  <p>Pratinjau berubah langsung. Simpan proyek untuk menerapkan perubahan.</p>
                 </div>
               </div>
             </div>
@@ -2653,7 +2744,7 @@ export function ProjectEditor({
               <span className={styles.mediaDisclosureCount}>{deckCount} slide</span>
             </summary>
             <div className={styles.deckBody}>
-              <p>Seret slide untuk mengurutkan. Tombol naik/turun tetap tersedia untuk keyboard dan layar sentuh.</p>
+              <p>Seret untuk mengurutkan. Klik kanan atau pilih Aksi untuk memindahkan atau menghapus slide.</p>
               <div className={styles.deckControls}>
                 <label className={styles.deckAdd} aria-disabled={busy}>
                   <span>{busy ? "Mengunggah..." : "+ Tambah slide"}</span><small>Tambah satu atau beberapa gambar di akhir urutan.</small>
@@ -2674,26 +2765,27 @@ export function ProjectEditor({
                 {deckMedia.map((item, index) => (
                   <article
                     key={item.id}
-                    className={[styles.deckSlide, draggingSlide === item.id ? styles.deckSlideDragging : ""].filter(Boolean).join(" ")}
+                    className={[styles.deckSlide, draggingMediaId === item.id ? styles.deckSlideDragging : ""].filter(Boolean).join(" ")}
                     role="listitem"
                     draggable={!busy}
-                    onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(item.id)); setDraggingSlide(item.id); }}
+                    onDragStart={(event) => startMediaDrag(event, item)}
                     onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      const sourceId = Number(event.dataTransfer.getData("text/plain"));
-                      const source = deckMedia.find((slide) => slide.id === sourceId);
-                      if (source) onReorderMedia(project, source, index);
-                      setDraggingSlide(null);
-                    }}
-                    onDragEnd={() => setDraggingSlide(null)}
+                    onDrop={(event) => dropMedia(event, "deck", index)}
+                    onDragEnd={() => setDraggingMediaId(null)}
+                    onContextMenu={openMediaActions}
                   >
                     <img src={item.url} alt={item.altText || `Slide ${index + 1}`} width={240} height={150} loading="lazy" />
                     <div className={styles.deckSlideMeta}><strong>Slide {index + 1}</strong><span title={item.filename}>{item.filename}</span></div>
                     <div className={styles.deckSlideActions}>
-                      <button type="button" aria-label={`Naikkan slide ${index + 1}`} disabled={busy || index === 0} onClick={() => onMoveMedia(project, item, -1)}>Naik</button>
-                      <button type="button" aria-label={`Turunkan slide ${index + 1}`} disabled={busy || index === deckMedia.length - 1} onClick={() => onMoveMedia(project, item, 1)}>Turun</button>
-                      <button type="button" className={styles.deckSlideDelete} disabled={busy} onClick={() => onDeleteMedia(project, item)}>Hapus</button>
+                      <MediaActionMenu
+                        label={`slide ${index + 1}`}
+                        disabled={busy}
+                        firstDisabled={index === 0}
+                        lastDisabled={index === deckMedia.length - 1}
+                        onFirst={() => onReorderMedia(project, item, 0)}
+                        onLast={() => onReorderMedia(project, item, deckMedia.length - 1)}
+                        onDelete={() => onDeleteMedia(project, item)}
+                      />
                     </div>
                   </article>
                 ))}
@@ -2702,7 +2794,7 @@ export function ProjectEditor({
           </details>
           <details className={styles.mediaLibrary}>
             <summary className={styles.mediaDisclosureSummary}>
-              <span><strong>Kelola semua file</strong><small>Pratinjau, edit alt text, urutkan, ganti, atau hapus aset.</small></span>
+              <span><strong>Kelola semua file</strong><small>Seret kartu untuk urutkan; klik kanan atau pilih Aksi untuk memindahkan atau menghapus aset.</small></span>
               <span className={styles.mediaDisclosureCount}>{media.length} aset</span>
             </summary>
             <div className={styles.mediaLibraryContent}>
@@ -2714,14 +2806,29 @@ export function ProjectEditor({
                   return <details key={type} className={styles.mediaGroup}>
                     <summary className={styles.mediaGroupSummary}><strong>{typeLabel}</strong><span>{group.length} file</span></summary>
                     <div className={styles.mediaAssetGrid}>{group.map((item, index) => (
-                      <article key={item.id} className={styles.mediaAsset}>
+                      <article
+                        key={item.id}
+                        className={[styles.mediaAsset, draggingMediaId === item.id ? styles.deckSlideDragging : ""].filter(Boolean).join(" ")}
+                        draggable={!busy}
+                        onDragStart={(event) => startMediaDrag(event, item)}
+                        onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }}
+                        onDrop={(event) => dropMedia(event, type, index)}
+                        onDragEnd={() => setDraggingMediaId(null)}
+                        onContextMenu={openMediaActions}
+                      >
                         <a className={styles.mediaPreview} href={item.url} target="_blank" rel="noreferrer" aria-label={"Buka pratinjau " + item.filename}><img src={item.url} alt="" width={64} height={52} loading="lazy" /></a>
                         <div className={styles.mediaAssetDetails}><strong title={item.filename}>{item.filename}</strong><span className={styles.mediaAssetMeta}>Urutan {index + 1}</span><details className={styles.altDetails}><summary>Alt text</summary><MediaAltInput key={item.id} item={item} disabled={busy} onSave={(altText) => onSaveAlt(project, item, altText)} /></details></div>
                         <div className={styles.mediaAssetActions}>
-                          <button type="button" aria-label={"Naikkan " + item.filename} title="Naikkan urutan" disabled={busy || index === 0} onClick={() => onMoveMedia(project, item, -1)}>↑</button>
-                          <button type="button" aria-label={"Turunkan " + item.filename} title="Turunkan urutan" disabled={busy || index === group.length - 1} onClick={() => onMoveMedia(project, item, 1)}>↓</button>
                           <label className={styles.assetReplace} aria-disabled={busy}>Ganti<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} className={styles.uploadInput} onChange={(event) => { const file = event.target.files?.[0]; if (file) onReplaceMedia(project, item, file); event.target.value = ""; }} /></label>
-                          <button type="button" className={styles.assetDelete} disabled={busy} onClick={() => onDeleteMedia(project, item)}>Hapus</button>
+                          <MediaActionMenu
+                            label={item.filename}
+                            disabled={busy}
+                            firstDisabled={index === 0}
+                            lastDisabled={index === group.length - 1}
+                            onFirst={() => onReorderMedia(project, item, 0)}
+                            onLast={() => onReorderMedia(project, item, group.length - 1)}
+                            onDelete={() => onDeleteMedia(project, item)}
+                          />
                         </div>
                       </article>
                     ))}</div>

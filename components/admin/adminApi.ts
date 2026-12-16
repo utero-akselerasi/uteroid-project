@@ -10,7 +10,11 @@ export async function api(path: string, options: RequestInit = {}, csrfToken = "
   const response = await fetch(`/portfolio-api/${path}`, { ...options, headers, credentials: "same-origin", cache: "no-store" });
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Permintaan gagal");
+  if (!response.ok) {
+    const error = new Error(data.error || "Permintaan gagal") as Error & { status: number };
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 

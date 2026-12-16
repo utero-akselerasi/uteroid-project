@@ -147,7 +147,18 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
 
   async function reloadMedia(projectId: number) {
     const data = await api(`admin/projects/${projectId}/media`);
-    setMedia(normalizeListResponse<MediaItem>(data, "media"));
+    const items = normalizeListResponse<MediaItem>(data, "media");
+    setMedia(items);
+    return items;
+  }
+
+  async function reloadProjectAndMedia(projectId: number) {
+    const [projectData, mediaData] = await Promise.all([
+      api(`admin/projects/${projectId}`),
+      api(`admin/projects/${projectId}/media`),
+    ]);
+    setProject(projectData);
+    setMedia(normalizeListResponse<MediaItem>(mediaData, "media"));
   }
 
   async function uploadMedia(p: AdminProject, type: string, files: File[]) {
@@ -180,6 +191,10 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
 
   async function deleteMedia(p: AdminProject, item: MediaItem) {
     if (!p.id) return;
+    if (p.status === "published" && item.mediaType === "cover" && item.url === p.coverImage) {
+      notify.error("Cover aktif proyek tayang tidak bisa dihapus. Unggah cover pengganti dulu, lalu hapus cover lama.");
+      return;
+    }
     const ok = await requestConfirm({
       title: "Hapus Media?",
       message: `Hapus file "${item.filename}" dari proyek ini?`,
@@ -190,41 +205,51 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
     setBusy(true);
     try {
       await api(`admin/projects/${p.id}/media/${item.id}`, { method: "DELETE" }, csrfToken);
-      await reloadMedia(p.id);
+      await reloadProjectAndMedia(p.id);
       void triggerSiteRevalidate(["/work", `/work/${p.routeSlug}`]);
       notify.success("Media dihapus.");
     } catch (err) {
+      try {
+        await reloadProjectAndMedia(p.id);
+      } catch {}
       notify.error(err instanceof Error ? err.message : "Gagal menghapus media.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function moveMedia(p: AdminProject, item: MediaItem, direction: -1 | 1) {
-    if (!p.id) return;
-    const sameType = media.filter((m) => m.mediaType === item.mediaType).sort((first, second) => first.sortOrder - second.sortOrder);
-    const index = sameType.findIndex((m) => m.id === item.id);
-    if (index < 0) return;
-    await reorderMedia(p, item, index + direction);
-  }
-
   async function reorderMedia(p: AdminProject, item: MediaItem, targetIndex: number) {
-    if (!p.id) return;
+    if (!p.id || busy) return;
     const reordered = media.filter((m) => m.mediaType === item.mediaType).sort((first, second) => first.sortOrder - second.sortOrder);
     const sourceIndex = reordered.findIndex((m) => m.id === item.id);
     if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= reordered.length || targetIndex === sourceIndex) return;
     const [moved] = reordered.splice(sourceIndex, 1);
     reordered.splice(targetIndex, 0, moved);
+    const saveOrder = (items: MediaItem[]) => api(
+      `admin/projects/${p.id}/media/order`,
+      { method: "PUT", body: JSON.stringify({ ids: items.map((m) => m.id) }) },
+      csrfToken,
+    );
     setBusy(true);
     try {
-      await api(
-        `admin/projects/${p.id}/media/order`,
-        { method: "PUT", body: JSON.stringify({ ids: reordered.map((m) => m.id) }) },
-        csrfToken,
-      );
+      try {
+        await saveOrder(reordered);
+      } catch (err) {
+        if (!(err instanceof Error) || (err as Error & { status?: number }).status !== 409) throw err;
+        const latest = await reloadMedia(p.id);
+        const fresh = latest.filter((m) => m.mediaType === item.mediaType).sort((first, second) => first.sortOrder - second.sortOrder);
+        const freshSourceIndex = fresh.findIndex((m) => m.id === item.id);
+        if (freshSourceIndex < 0) throw err;
+        const [freshMoved] = fresh.splice(freshSourceIndex, 1);
+        fresh.splice(Math.min(targetIndex, fresh.length), 0, freshMoved);
+        if (fresh.length > 1) await saveOrder(fresh);
+      }
       await reloadMedia(p.id);
       notify.success("Urutan media diperbarui.");
     } catch (err) {
+      try {
+        await reloadMedia(p.id);
+      } catch {}
       notify.error(err instanceof Error ? err.message : "Gagal mengubah urutan.");
     } finally {
       setBusy(false);
@@ -337,7 +362,6 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
             onSave={saveProject}
             onDelete={deleteProject}
             onDeleteMedia={deleteMedia}
-            onMoveMedia={moveMedia}
             onReorderMedia={reorderMedia}
             onUpload={uploadMedia}
             onMigrate={migrateMedia}
