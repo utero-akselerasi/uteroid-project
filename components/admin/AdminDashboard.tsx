@@ -2414,6 +2414,7 @@ export function ProjectEditor({
       <div className={styles.grid2}>
         <Field label="Judul *">
           <input
+            name="title"
             placeholder="Contoh: GaragePlug Indonesia"
             value={project.title}
             onChange={(e) => handleTitleChange(e.target.value)}
@@ -2422,6 +2423,7 @@ export function ProjectEditor({
         </Field>
         <Field label="Client *">
           <input
+            name="client"
             placeholder="Contoh: PT. Era Automotive Revolution"
             value={project.client}
             onChange={(e) => set("client", e.target.value)}
@@ -2430,6 +2432,7 @@ export function ProjectEditor({
         </Field>
         <Field label="Slug internal *">
           <input
+            name="slug"
             placeholder="otomatis dari judul"
             value={project.slug}
             onChange={(e) => set("slug", slugify(e.target.value))}
@@ -2439,6 +2442,7 @@ export function ProjectEditor({
         </Field>
         <Field label="Slug URL *">
           <input
+            name="routeSlug"
             placeholder="otomatis dari judul (/work/slug-url)"
             value={project.routeSlug}
             onChange={(e) => set("routeSlug", slugify(e.target.value))}

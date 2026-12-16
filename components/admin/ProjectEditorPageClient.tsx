@@ -18,7 +18,7 @@ import legacyStyles from "./AdminDashboard.module.css";
 
 export default function ProjectEditorPageClient({ id }: { id: string }) {
   const router = useRouter();
-  const { authenticated, csrfToken, setIsDirty, guardNavigation, notify, requestConfirm } = useAdmin();
+  const { authenticated, csrfToken, isDirty, setIsDirty, guardNavigation, notify, requestConfirm } = useAdmin();
 
   const isNew = id === "new";
   const [project, setProject] = useState<AdminProject | null>(isNew ? emptyProject() : null);
@@ -60,13 +60,24 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
   }, [authenticated, loadProject]);
 
   const handleChange = (next: AdminProject) => {
+    if (!isDirty) notify.info("Perubahan terdeteksi. Simpan proyek untuk menerapkannya.");
     setProject(next);
     setIsDirty(true);
   };
 
   async function saveProject(p: AdminProject) {
-    if (!p.title.trim() || !p.client.trim()) {
-      notify.error("Judul dan client wajib diisi sebelum proyek disimpan.");
+    const requiredFields = [
+      { name: "title", label: "Judul", value: p.title },
+      { name: "client", label: "Client", value: p.client },
+      { name: "slug", label: "Slug internal", value: p.slug },
+      { name: "routeSlug", label: "Slug URL", value: p.routeSlug },
+    ];
+    const missingFields = requiredFields.filter((field) => !field.value.trim());
+    if (missingFields.length) {
+      notify.error(`Lengkapi field wajib: ${missingFields.map((field) => field.label).join(", ")}.`);
+      const firstField = document.querySelector<HTMLInputElement>(`#project-info [name="${missingFields[0].name}"]`);
+      firstField?.scrollIntoView({ behavior: "smooth", block: "center" });
+      firstField?.focus({ preventScroll: true });
       return;
     }
 
@@ -82,7 +93,7 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
         setMedia(Array.isArray(updated?.media) ? updated.media : media);
         setIsDirty(false);
         void triggerSiteRevalidate(["/", "/work", `/work/${updated.routeSlug || p.routeSlug}`]);
-        notify.success("Project updated successfully.");
+        notify.success("Perubahan proyek berhasil disimpan.");
       } else {
         const created = await api("admin/projects", { method: "POST", body: JSON.stringify(payload) }, csrfToken);
         if (!created?.id) throw new Error("Proyek tersimpan tanpa ID yang valid.");
@@ -90,11 +101,22 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
         setMedia([]);
         setIsDirty(false);
         void triggerSiteRevalidate(["/", "/work"]);
-        notify.success("Project created successfully.");
+        notify.success("Proyek baru berhasil dibuat.");
         router.replace(`/admin/projects/${created.id}`);
       }
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Changes could not be saved. Please try again.");
+      const message = err instanceof Error ? err.message : "";
+      const messages: Record<string, string> = {
+        "slug, routeSlug, title, and client are required": "Judul, client, slug internal, dan slug URL wajib diisi.",
+        "slug must use lowercase letters, digits and hyphens": "Slug hanya boleh memakai huruf kecil, angka, dan tanda hubung (-).",
+        "project field exceeds maximum length": "Judul atau slug melewati batas panjang yang diizinkan.",
+        "cover image is required before publishing": "Tambahkan cover sebelum mengubah status proyek menjadi Published.",
+        "invalid status": "Status proyek tidak valid. Pilih Draft, Published, atau Archived.",
+      };
+      const errorMessage = message.includes("UNIQUE constraint failed")
+        ? "Slug internal atau slug URL sudah dipakai proyek lain."
+        : messages[message] || `Gagal menyimpan proyek${message ? `: ${message}` : ". Coba lagi."}`;
+      notify.error(errorMessage);
     } finally {
       setBusy(false);
     }
