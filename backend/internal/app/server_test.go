@@ -156,6 +156,19 @@ func TestOrderMediaRejectsStaleOrMixedListsAndReordersCompleteType(t *testing.T)
 		server.Handler().ServeHTTP(response, request)
 		return response
 	}
+	sendMove := func(mediaID int64, targetIndex int) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"mediaId": mediaID, "targetIndex": targetIndex})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPut, "/api/v1/admin/projects/"+strconv.FormatInt(project.ID, 10)+"/media/order", bytes.NewReader(body))
+		request.Header.Set("X-CSRF-Token", session.CSRFToken)
+		request.AddCookie(cookie)
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, request)
+		return response
+	}
 
 	if response := sendOrder(firstID); response.Code != http.StatusConflict {
 		t.Fatalf("stale order status = %d, want %d: %s", response.Code, http.StatusConflict, response.Body.String())
@@ -166,6 +179,9 @@ func TestOrderMediaRejectsStaleOrMixedListsAndReordersCompleteType(t *testing.T)
 	if response := sendOrder(secondID, firstID); response.Code != http.StatusOK {
 		t.Fatalf("valid order status = %d, want %d: %s", response.Code, http.StatusOK, response.Body.String())
 	}
+	if response := sendMove(firstID, 0); response.Code != http.StatusOK {
+		t.Fatalf("move status = %d, want %d: %s", response.Code, http.StatusOK, response.Body.String())
+	}
 	var firstOrder, secondOrder int
 	if err := store.DB.QueryRowContext(t.Context(), `SELECT sort_order FROM project_media WHERE id=?`, firstID).Scan(&firstOrder); err != nil {
 		t.Fatal(err)
@@ -173,8 +189,8 @@ func TestOrderMediaRejectsStaleOrMixedListsAndReordersCompleteType(t *testing.T)
 	if err := store.DB.QueryRowContext(t.Context(), `SELECT sort_order FROM project_media WHERE id=?`, secondID).Scan(&secondOrder); err != nil {
 		t.Fatal(err)
 	}
-	if firstOrder != 1 || secondOrder != 0 {
-		t.Fatalf("saved sort order = (%d, %d), want (1, 0)", firstOrder, secondOrder)
+	if firstOrder != 0 || secondOrder != 1 {
+		t.Fatalf("saved sort order = (%d, %d), want (0, 1)", firstOrder, secondOrder)
 	}
 }
 

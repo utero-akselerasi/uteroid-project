@@ -793,16 +793,23 @@ func (s *Server) orderMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		IDs []int64 `json:"ids"`
+		IDs         []int64 `json:"ids"`
+		MediaID     int64   `json:"mediaId"`
+		TargetIndex *int    `json:"targetIndex"`
 	}
 	if !decodeJSON(w, r, &input) {
+		return
+	}
+	moveMedia := input.MediaID != 0 || input.TargetIndex != nil
+	if moveMedia && (input.MediaID <= 0 || input.TargetIndex == nil || *input.TargetIndex < 0 || len(input.IDs) != 0) {
+		apiError(w, 400, "media move requires mediaId and a non-negative targetIndex")
 		return
 	}
 	if len(input.IDs) > 1000 {
 		apiError(w, 400, "too many items")
 		return
 	}
-	if len(input.IDs) == 0 {
+	if len(input.IDs) == 0 && !moveMedia {
 		apiError(w, 400, "media order cannot be empty")
 		return
 	}
@@ -812,6 +819,60 @@ func (s *Server) orderMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if moveMedia {
+		var mediaType string
+		if err = tx.QueryRowContext(r.Context(), `SELECT media_type FROM project_media WHERE id=? AND project_id=?`, input.MediaID, id).Scan(&mediaType); errors.Is(err, sql.ErrNoRows) {
+			apiError(w, 409, "media list changed; reload and try again")
+			return
+		} else if err != nil {
+			apiError(w, 500, "unable to find media to move")
+			return
+		}
+		rows, queryErr := tx.QueryContext(r.Context(), `SELECT id FROM project_media WHERE project_id=? AND media_type=? ORDER BY sort_order,id`, id, mediaType)
+		if queryErr != nil {
+			apiError(w, 500, "unable to load media order")
+			return
+		}
+		for rows.Next() {
+			var mediaID int64
+			if queryErr = rows.Scan(&mediaID); queryErr != nil {
+				rows.Close()
+				apiError(w, 500, "unable to load media order")
+				return
+			}
+			input.IDs = append(input.IDs, mediaID)
+		}
+		queryErr = rows.Err()
+		rows.Close()
+		if queryErr != nil {
+			apiError(w, 500, "unable to load media order")
+			return
+		}
+		if len(input.IDs) > 1000 {
+			apiError(w, 400, "too many items")
+			return
+		}
+		currentIndex := -1
+		for index, mediaID := range input.IDs {
+			if mediaID == input.MediaID {
+				currentIndex = index
+				break
+			}
+		}
+		if currentIndex < 0 {
+			apiError(w, 409, "media list changed; reload and try again")
+			return
+		}
+		moved := input.IDs[currentIndex]
+		input.IDs = append(input.IDs[:currentIndex], input.IDs[currentIndex+1:]...)
+		targetIndex := *input.TargetIndex
+		if targetIndex >= len(input.IDs) {
+			targetIndex = len(input.IDs)
+		}
+		input.IDs = append(input.IDs, 0)
+		copy(input.IDs[targetIndex+1:], input.IDs[targetIndex:])
+		input.IDs[targetIndex] = moved
+	}
 	seen := make(map[int64]struct{}, len(input.IDs))
 	mediaType := ""
 	for _, mediaID := range input.IDs {

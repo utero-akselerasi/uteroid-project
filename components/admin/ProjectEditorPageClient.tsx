@@ -223,26 +223,21 @@ export default function ProjectEditorPageClient({ id }: { id: string }) {
     const reordered = media.filter((m) => m.mediaType === item.mediaType).sort((first, second) => first.sortOrder - second.sortOrder);
     const sourceIndex = reordered.findIndex((m) => m.id === item.id);
     if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= reordered.length || targetIndex === sourceIndex) return;
-    const [moved] = reordered.splice(sourceIndex, 1);
-    reordered.splice(targetIndex, 0, moved);
-    const saveOrder = (items: MediaItem[]) => api(
+    const saveOrder = (index: number) => api(
       `admin/projects/${p.id}/media/order`,
-      { method: "PUT", body: JSON.stringify({ ids: items.map((m) => m.id) }) },
+      { method: "PUT", body: JSON.stringify({ mediaId: item.id, targetIndex: index }) },
       csrfToken,
     );
     setBusy(true);
     try {
       try {
-        await saveOrder(reordered);
+        await saveOrder(targetIndex);
       } catch (err) {
         if (!(err instanceof Error) || (err as Error & { status?: number }).status !== 409) throw err;
         const latest = await reloadMedia(p.id);
         const fresh = latest.filter((m) => m.mediaType === item.mediaType).sort((first, second) => first.sortOrder - second.sortOrder);
-        const freshSourceIndex = fresh.findIndex((m) => m.id === item.id);
-        if (freshSourceIndex < 0) throw err;
-        const [freshMoved] = fresh.splice(freshSourceIndex, 1);
-        fresh.splice(Math.min(targetIndex, fresh.length), 0, freshMoved);
-        if (fresh.length > 1) await saveOrder(fresh);
+        if (!fresh.some((m) => m.id === item.id)) throw err;
+        if (fresh.length > 1) await saveOrder(Math.min(targetIndex, fresh.length - 1));
       }
       await reloadMedia(p.id);
       notify.success("Urutan media diperbarui.");

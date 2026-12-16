@@ -641,23 +641,18 @@ export default function AdminDashboard() {
     const same = media.filter((value) => value.mediaType === item.mediaType).sort((first, second) => first.sortOrder - second.sortOrder);
     const sourceIndex = same.findIndex((value) => value.id === item.id);
     if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= same.length || targetIndex === sourceIndex) return;
-    const [moved] = same.splice(sourceIndex, 1);
-    same.splice(targetIndex, 0, moved);
-    const saveOrder = (items: MediaItem[]) => api(`admin/projects/${project.id}/media/order`, { method: "PUT", body: JSON.stringify({ ids: items.map((value) => value.id) }) }, session.csrfToken);
+    const saveOrder = (index: number) => api(`admin/projects/${project.id}/media/order`, { method: "PUT", body: JSON.stringify({ mediaId: item.id, targetIndex: index }) }, session.csrfToken);
     setBusy(true);
     setError("");
     try {
       try {
-        await saveOrder(same);
+        await saveOrder(targetIndex);
       } catch (caught) {
         if (!(caught instanceof Error) || (caught as Error & { status?: number }).status !== 409) throw caught;
         const latest: MediaItem[] = await api(`admin/projects/${project.id}/media`);
         const fresh = latest.filter((value) => value.mediaType === item.mediaType).sort((first, second) => first.sortOrder - second.sortOrder);
-        const freshSourceIndex = fresh.findIndex((value) => value.id === item.id);
-        if (freshSourceIndex < 0) throw caught;
-        const [freshMoved] = fresh.splice(freshSourceIndex, 1);
-        fresh.splice(Math.min(targetIndex, fresh.length), 0, freshMoved);
-        if (fresh.length > 1) await saveOrder(fresh);
+        if (!fresh.some((value) => value.id === item.id)) throw caught;
+        if (fresh.length > 1) await saveOrder(Math.min(targetIndex, fresh.length - 1));
       }
       setMedia(await api(`admin/projects/${project.id}/media`));
       setNotice("Urutan media diperbarui.");

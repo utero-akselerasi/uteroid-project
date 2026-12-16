@@ -312,14 +312,26 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       // PUT reorder: admin/projects/{id}/media/order
       if (request.method === "PUT" && mediaSuffix === "order") {
         try {
-          const { ids } = getBodyJson();
-          if (!Array.isArray(ids)) return Response.json({ ok: true });
-
+          const { ids, mediaId, targetIndex } = getBodyJson();
           const allMedia = getStoredMedia();
-          ids.forEach((id, index) => {
-            const item = allMedia.find((m) => m.id === id);
-            if (item) item.sortOrder = index;
-          });
+          if (Number.isInteger(mediaId) && Number.isInteger(targetIndex) && targetIndex >= 0) {
+            const moved = allMedia.find((item) => item.projectId === projectId && item.id === mediaId);
+            if (!moved) return Response.json({ error: "Daftar media berubah; muat ulang lalu coba lagi." }, { status: 409 });
+            const group = allMedia
+              .filter((item) => item.projectId === projectId && item.mediaType === moved.mediaType)
+              .sort((first, second) => first.sortOrder - second.sortOrder || first.id - second.id);
+            const sourceIndex = group.findIndex((item) => item.id === mediaId);
+            group.splice(sourceIndex, 1);
+            group.splice(Math.min(targetIndex, group.length), 0, moved);
+            group.forEach((item, index) => { item.sortOrder = index; });
+          } else if (Array.isArray(ids)) {
+            ids.forEach((id, index) => {
+              const item = allMedia.find((m) => m.projectId === projectId && m.id === id);
+              if (item) item.sortOrder = index;
+            });
+          } else {
+            return Response.json({ error: "Urutan media tidak valid." }, { status: 400 });
+          }
           saveStoredMedia(allMedia);
           syncProjectMedia(projectId);
           return Response.json({ ok: true });
